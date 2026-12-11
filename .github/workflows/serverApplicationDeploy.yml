@@ -119,7 +119,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           FAMILYPLACE_SESSION_SECRET: ${{ secrets.FAMILYPLACE_SESSION_SECRET }}
           GHCR_USERNAME: ${{ github.actor }}
-          GHCR_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
         run: ./deploy/deploy.ps1
 
   deploy-production:
@@ -147,7 +147,7 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           FAMILYPLACE_SESSION_SECRET: ${{ secrets.FAMILYPLACE_SESSION_SECRET }}
           GHCR_USERNAME: ${{ github.actor }}
-          GHCR_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
         run: ./deploy/deploy.sh
 
   publish-description:

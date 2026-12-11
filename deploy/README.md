@@ -22,8 +22,9 @@ GitHub environment secrets:
 
 - `POSTGRES_PASSWORD`
 - `FAMILYPLACE_SESSION_SECRET`
+- `GHCR_PASSWORD`
 
-The workflow also supplies `GITHUB_TOKEN` to the runner for GHCR access.
+`GHCR_PASSWORD` must be a GitHub credential with `read:packages` permission.
 
 ## Runner labels
 
