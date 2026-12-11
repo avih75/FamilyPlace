@@ -41,7 +41,7 @@ compose() {
 echo "${GHCR_PASSWORD}" | docker login ghcr.io --username "${GHCR_USERNAME}" --password-stdin
 
 compose pull
-compose run --rm app migrate
+compose run --rm migration
 compose up -d --remove-orphans
 
 for attempt in {1..30}; do

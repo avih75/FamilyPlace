@@ -73,7 +73,7 @@ Development and production use separate project names and separate volumes.
 1. Build and push the application image to GHCR.
 2. Log in to GHCR on the target runner.
 3. Pull the application and PostgreSQL images.
-4. Run database migrations in a temporary app container.
+4. Run database migrations in a temporary no-restart migration container.
 5. Start or update the Compose project.
 6. Check `GET /health/ready`.
 

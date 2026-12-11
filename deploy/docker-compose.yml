@@ -17,6 +17,19 @@ services:
     networks:
       - familyplace
 
+  migration:
+    image: ${FAMILYPLACE_IMAGE}:${FAMILYPLACE_IMAGE_TAG}
+    restart: "no"
+    command: migrate
+    environment:
+      FAMILYPLACE_DATABASE_URL: postgres://${POSTGRES_USER:-familyplace}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-familyplace}?sslmode=disable
+      FAMILYPLACE_ENVIRONMENT: ${FAMILYPLACE_ENVIRONMENT}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - familyplace
+
   db:
     image: postgres:18-alpine
     restart: unless-stopped
