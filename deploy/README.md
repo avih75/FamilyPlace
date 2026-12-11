@@ -23,6 +23,8 @@ GitHub environment secrets:
 - `POSTGRES_PASSWORD`
 - `FAMILYPLACE_SESSION_SECRET`
 - `GHCR_PASSWORD`
+- `GOOGLE_CLIENT_ID`
+- `GOOGLE_CLIENT_SECRET`
 
 `GHCR_PASSWORD` must be a GitHub credential with `read:packages` permission.
 

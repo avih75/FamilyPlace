@@ -3,14 +3,54 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
 )
 
 type stubPinger struct {
 	err error
+}
+
+type stubAuthStore struct {
+	user *familyUser
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func (s stubAuthStore) Ping(context.Context) error {
+	return nil
+}
+
+func (s stubAuthStore) upsertGoogleUser(
+	context.Context,
+	string,
+	string,
+	string,
+	string,
+) (*familyUser, error) {
+	return s.user, nil
+}
+
+func (s stubAuthStore) createSession(context.Context, string, string, time.Time) error {
+	return nil
+}
+
+func (s stubAuthStore) getUserBySession(context.Context, string) (*familyUser, error) {
+	return s.user, nil
+}
+
+func (s stubAuthStore) deleteSession(context.Context, string) error {
+	return nil
 }
 
 func (p stubPinger) Ping(context.Context) error {
@@ -28,6 +68,9 @@ func TestRoot(t *testing.T) {
 	}
 	if contentType := response.Header().Get("Content-Type"); contentType != "text/html; charset=utf-8" {
 		t.Fatalf("Content-Type = %q, want text/html; charset=utf-8", contentType)
+	}
+	if !strings.Contains(response.Body.String(), "Continue with Google") {
+		t.Fatal("welcome page does not contain Google sign-in")
 	}
 }
 
@@ -50,6 +93,167 @@ func TestRootRendersWelcomeMenu(t *testing.T) {
 		if !strings.Contains(body, feature) {
 			t.Errorf("welcome page does not contain %q", feature)
 		}
+	}
+
+	for _, adaptiveSignal := range []string{
+		`data-device="desktop"`,
+		`navigator.userAgentData`,
+		`matchMedia("(pointer: coarse)")`,
+		`Phone layout`,
+		`Desktop layout`,
+	} {
+		if !strings.Contains(body, adaptiveSignal) {
+			t.Errorf("welcome page does not contain adaptive signal %q", adaptiveSignal)
+		}
+	}
+}
+
+func TestWelcomePageRendersVersionAndCommit(t *testing.T) {
+	page := string(renderWelcomePage("1.2.3", "abc123", signInPanel()))
+
+	for _, buildInfo := range []string{
+		"Version 1.2.3",
+		"abc123",
+	} {
+		if !strings.Contains(page, buildInfo) {
+			t.Errorf("welcome page does not contain build info %q", buildInfo)
+		}
+	}
+}
+
+func TestGoogleSignInRedirect(t *testing.T) {
+	config := &oauth2.Config{
+		ClientID:    "test-client",
+		RedirectURL: "http://example.test/auth/google/callback",
+		Endpoint: oauth2.Endpoint{
+			AuthURL: "https://accounts.example.test/auth",
+		},
+	}
+	store := stubAuthStore{}
+	handler := newHandlerWithAuth(store, store, config, "test-secret")
+	request := httptest.NewRequest(http.MethodGet, "/auth/google", nil)
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusFound)
+	}
+	if location := response.Header().Get("Location"); !strings.Contains(location, "accounts.example.test/auth") {
+		t.Fatalf("Location = %q, want Google authorization URL", location)
+	}
+	if cookies := response.Result().Cookies(); len(cookies) == 0 || cookies[0].Name != stateCookieName {
+		t.Fatal("OAuth state cookie was not set")
+	}
+}
+
+func TestGoogleCallbackRejectsInvalidState(t *testing.T) {
+	config := &oauth2.Config{
+		ClientID:    "test-client",
+		RedirectURL: "http://example.test/auth/google/callback",
+		Endpoint: oauth2.Endpoint{
+			AuthURL: "https://accounts.example.test/auth",
+		},
+	}
+	store := stubAuthStore{}
+	handler := newHandlerWithAuth(store, store, config, "test-secret")
+	request := httptest.NewRequest(http.MethodGet, "/auth/google/callback?state=invalid&code=test", nil)
+	request.AddCookie(&http.Cookie{Name: stateCookieName, Value: "expected"})
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusBadRequest)
+	}
+}
+
+func TestGoogleCallbackCreatesSession(t *testing.T) {
+	config := &oauth2.Config{
+		ClientID:     "test-client",
+		ClientSecret: "test-secret",
+		RedirectURL:  "http://example.test/auth/google/callback",
+		Endpoint: oauth2.Endpoint{
+			AuthURL:  "https://accounts.example.test/auth",
+			TokenURL: "https://accounts.example.test/token",
+		},
+	}
+	store := stubAuthStore{
+		user: &familyUser{
+			ID:            "user-1",
+			GoogleSubject: "google-1",
+			Email:         "dana@example.test",
+			Name:          "Dana",
+		},
+	}
+	handler := newHandlerWithAuth(store, store, config, "test-secret")
+	request := httptest.NewRequest(
+		http.MethodGet,
+		"/auth/google/callback?state=expected&code=test-code",
+		nil,
+	)
+	request.AddCookie(&http.Cookie{Name: stateCookieName, Value: "expected"})
+
+	transport := roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		var body string
+		switch request.URL.Host {
+		case "accounts.example.test":
+			body = `{"access_token":"access-token","token_type":"Bearer","expires_in":3600}`
+		case "openidconnect.googleapis.com":
+			body = `{"sub":"google-1","email":"dana@example.test","email_verified":true,"name":"Dana","picture":"https://example.test/dana.jpg"}`
+		default:
+			return nil, errors.New("unexpected OAuth request")
+		}
+
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Request:    request,
+		}, nil
+	})
+	request = request.WithContext(context.WithValue(
+		request.Context(),
+		oauth2.HTTPClient,
+		&http.Client{Transport: transport},
+	))
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusFound)
+	}
+	cookies := response.Result().Cookies()
+	for _, cookie := range cookies {
+		if cookie.Name == sessionCookieName {
+			return
+		}
+	}
+	t.Fatal("session cookie was not set")
+}
+
+func TestRootShowsSignedInUser(t *testing.T) {
+	store := stubAuthStore{
+		user: &familyUser{
+			ID:    "user-1",
+			Name:  "Dana",
+			Email: "dana@example.test",
+		},
+	}
+	handler := newHandlerWithAuth(store, store, nil, "test-secret")
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	body := response.Body.String()
+	if !strings.Contains(body, "Signed in as") || !strings.Contains(body, "Dana") {
+		t.Fatal("welcome page does not show signed-in user")
+	}
+	if !strings.Contains(body, "Sign out") {
+		t.Fatal("welcome page does not show sign-out action")
 	}
 }
 

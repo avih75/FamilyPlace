@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-device="desktop">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -71,6 +71,23 @@
       font-weight: 700;
     }
 
+    .header-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .device-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: var(--ink);
+      color: #ffffff;
+      font-size: 0.82rem;
+      font-weight: 700;
+    }
+
     main {
       max-width: 1120px;
       margin: 0 auto;
@@ -105,6 +122,58 @@
       color: var(--muted);
       font-size: clamp(1rem, 2vw, 1.22rem);
       line-height: 1.65;
+    }
+
+    .auth-panel {
+      margin-top: 28px;
+    }
+
+    .google-button {
+      display: inline-flex;
+      align-items: center;
+      gap: 11px;
+      min-height: 48px;
+      padding: 12px 18px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--ink);
+      box-shadow: 0 8px 22px rgba(18, 38, 58, 0.08);
+      font-weight: 800;
+      text-decoration: none;
+    }
+
+    .google-mark {
+      display: grid;
+      place-items: center;
+      width: 26px;
+      height: 26px;
+      border: 1px solid var(--border);
+      border-radius: 50%;
+      color: #4285f4;
+      font-size: 0.9rem;
+      font-weight: 900;
+    }
+
+    .signed-in-panel {
+      display: inline-flex;
+      align-items: center;
+      gap: 14px;
+      min-height: 48px;
+      padding: 10px 14px;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: var(--surface);
+      color: var(--muted);
+    }
+
+    .signed-in-panel strong {
+      color: var(--ink);
+    }
+
+    .signed-in-panel a {
+      color: var(--accent-dark);
+      font-weight: 800;
     }
 
     .section-heading {
@@ -214,11 +283,23 @@
     }
 
     footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
       max-width: 1120px;
       margin: 0 auto;
       padding: 0 24px 32px;
       color: var(--muted);
       font-size: 0.86rem;
+    }
+
+    .version {
+      flex-shrink: 0;
+      color: var(--muted);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.76rem;
+      overflow-wrap: anywhere;
     }
 
     @media (max-width: 820px) {
@@ -240,6 +321,11 @@
         display: none;
       }
 
+      .device-pill {
+        padding: 7px 10px;
+        font-size: 0.76rem;
+      }
+
       .section-heading {
         align-items: start;
         flex-direction: column;
@@ -253,6 +339,33 @@
       .feature-card {
         min-height: 0;
       }
+
+      footer {
+        align-items: start;
+        flex-direction: column;
+        gap: 8px;
+      }
+    }
+
+    html[data-device="phone"] .menu-grid {
+      grid-template-columns: 1fr;
+    }
+
+    html[data-device="phone"] h1 {
+      font-size: clamp(2.35rem, 12vw, 3.5rem);
+    }
+
+    html[data-device="phone"] .feature-card {
+      min-height: 0;
+      padding: 22px;
+    }
+
+    html[data-device="phone"] .feature-icon {
+      margin-bottom: 22px;
+    }
+
+    html[data-device="phone"] .feature-description {
+      min-height: 0;
     }
 
     @media (prefers-reduced-motion: reduce) {
@@ -268,7 +381,10 @@
       <span class="brand-mark" aria-hidden="true">F</span>
       <span>FamilyPlace</span>
     </div>
-    <span class="private-pill">Private family workspace</span>
+    <div class="header-status">
+      <span id="device-mode" class="device-pill" aria-live="polite">Adaptive layout</span>
+      <span class="private-pill">Private family workspace</span>
+    </div>
   </header>
 
   <main>
@@ -278,6 +394,7 @@
       <p class="hero-copy">
         FamilyPlace brings the everyday details of family life together - from the next shopping trip to the next car reservation.
       </p>
+      <div class="auth-panel">{{AUTH_PANEL}}</div>
     </section>
 
     <section aria-labelledby="menu-title">
@@ -340,7 +457,32 @@
   </main>
 
   <footer>
-    FamilyPlace - built for the everyday details your family shares.
+    <span>FamilyPlace - built for the everyday details your family shares.</span>
+    <span class="version">Version {{VERSION}} · {{COMMIT}}</span>
   </footer>
+
+  <script>
+    (function () {
+      var root = document.documentElement;
+      var deviceMode = document.getElementById("device-mode");
+      var mobileUserAgent = /Android|iPhone|iPad|iPod|Mobile|IEMobile|BlackBerry|Opera Mini/i.test(navigator.userAgent);
+      var userAgentDataMobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile);
+
+      function isPhone() {
+        var coarsePointer = window.matchMedia && window.matchMedia("(pointer: coarse)").matches;
+        var narrowViewport = window.innerWidth <= 820;
+        return mobileUserAgent || userAgentDataMobile || Boolean(coarsePointer && narrowViewport);
+      }
+
+      function updateDeviceMode() {
+        var phone = isPhone();
+        root.dataset.device = phone ? "phone" : "desktop";
+        deviceMode.textContent = phone ? "Phone layout" : "Desktop layout";
+      }
+
+      updateDeviceMode();
+      window.addEventListener("resize", updateDeviceMode, { passive: true });
+    }());
+  </script>
 </body>
 </html>

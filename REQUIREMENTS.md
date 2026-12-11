@@ -41,7 +41,7 @@ The owner must be able to invite or remove users and assign roles.
 
 ### 3.1 Authentication and Family Management
 
-- Users must authenticate with an email/password or passkey.
+- Users must authenticate with Google OAuth.
 - Passwords must be stored only as strong hashes.
 - A user may belong to more than one family workspace.
 - A family owner can invite users.
@@ -163,7 +163,7 @@ The shopping module must be designed so store comparison can be added later.
 
 ## 7. Open Decisions
 
-- Preferred authentication method: email/password, passkey, or both.
+- Google OAuth client configuration and verified redirect domains.
 - Whether remote access is limited to Tailscale or also uses a public tunnel.
 - Whether the family wants email notifications.
 - Which store APIs are available in the family's country.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	_ "embed"
 	"errors"
@@ -11,10 +12,16 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/oauth2"
 )
 
 //go:embed static/index.html
 var welcomePage []byte
+
+var (
+	version = "dev"
+	commit  = "unknown"
+)
 
 type pinger interface {
 	Ping(context.Context) error
@@ -42,6 +49,7 @@ func main() {
 		log.Fatalf("create database pool: %v", err)
 	}
 	defer pool.Close()
+	store := &postgresStore{pool: pool}
 
 	port := os.Getenv("FAMILYPLACE_PORT")
 	if port == "" {
@@ -49,8 +57,13 @@ func main() {
 	}
 
 	server := &http.Server{
-		Addr:              ":" + port,
-		Handler:           newHandler(pool),
+		Addr: ":" + port,
+		Handler: newHandlerWithAuth(
+			store,
+			store,
+			googleOAuthConfig(),
+			os.Getenv("FAMILYPLACE_SESSION_SECRET"),
+		),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -61,10 +74,30 @@ func main() {
 }
 
 func newHandler(database pinger) http.Handler {
+	return newHandlerWithAuth(database, nil, nil, "")
+}
+
+func newHandlerWithAuth(
+	database pinger,
+	store authStore,
+	oauth *oauth2.Config,
+	sessionSecret string,
+) http.Handler {
+	auth := &authHandler{
+		store:         store,
+		oauth:         oauth,
+		sessionSecret: sessionSecret,
+		secureCookies: isSecureBaseURL(os.Getenv("FAMILYPLACE_BASE_URL")),
+	}
+
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		if _, err := w.Write(welcomePage); err != nil {
+		panel := signInPanel()
+		if user := currentUser(r, store, sessionSecret); user != nil {
+			panel = signedInPanel(user)
+		}
+		if _, err := w.Write(renderWelcomePage(version, commit, panel)); err != nil {
 			log.Printf("write welcome page: %v", err)
 		}
 	})
@@ -81,7 +114,17 @@ func newHandler(database pinger) http.Handler {
 		}
 		w.WriteHeader(http.StatusOK)
 	})
+	mux.HandleFunc("GET /auth/google", auth.begin)
+	mux.HandleFunc("GET /auth/google/callback", auth.callback)
+	mux.HandleFunc("GET /auth/logout", auth.logout)
+	mux.HandleFunc("GET /auth/me", auth.me)
 	return mux
+}
+
+func renderWelcomePage(appVersion string, appCommit string, authPanel string) []byte {
+	page := bytes.ReplaceAll(welcomePage, []byte("{{VERSION}}"), []byte(appVersion))
+	page = bytes.ReplaceAll(page, []byte("{{COMMIT}}"), []byte(appCommit))
+	return bytes.ReplaceAll(page, []byte("{{AUTH_PANEL}}"), []byte(authPanel))
 }
 
 func migrate(ctx context.Context, databaseURL string) error {
@@ -106,6 +149,30 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 INSERT INTO schema_migrations (version)
 VALUES ('0001_initial')
+ON CONFLICT (version) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    google_subject TEXT NOT NULL UNIQUE,
+    email TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL DEFAULT '',
+    picture_url TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
+
+INSERT INTO schema_migrations (version)
+VALUES ('0002_google_users')
 ON CONFLICT (version) DO NOTHING;
 `
 	if _, err := pool.Exec(ctx, migration); err != nil {
