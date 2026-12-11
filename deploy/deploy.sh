@@ -42,7 +42,7 @@ echo "${GHCR_PASSWORD}" | docker login ghcr.io --username "${GHCR_USERNAME}" --p
 
 compose pull
 compose run --rm migration
-compose up -d --remove-orphans
+compose up -d --remove-orphans app db
 
 for attempt in {1..30}; do
   if curl --fail --silent --show-error "http://127.0.0.1:${FAMILYPLACE_PORT}/health/ready" >/dev/null; then
