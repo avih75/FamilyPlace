@@ -43,6 +43,7 @@ function Invoke-Compose {
     }
 }
 
+Write-Host "GHCR credential length: $($env:GHCR_PASSWORD.Length)"
 $env:GHCR_PASSWORD | docker login ghcr.io --username $env:GHCR_USERNAME --password-stdin
 if ($LASTEXITCODE -ne 0) {
     throw "GHCR login failed."
