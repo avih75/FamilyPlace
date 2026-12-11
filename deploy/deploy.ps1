@@ -55,7 +55,7 @@ if ($loginExitCode -ne 0) {
 
 Invoke-Compose pull
 Invoke-Compose run --rm migration
-Invoke-Compose up -d --remove-orphans app db
+Invoke-Compose up '-d' --remove-orphans app db
 
 for ($attempt = 1; $attempt -le 30; $attempt++) {
     try {
