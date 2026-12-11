@@ -4,7 +4,7 @@ The server application is a Go service that provides the FamilyPlace API and hea
 
 ## Current capabilities
 
-- `GET /` — basic application status
+- `GET /` — responsive FamilyPlace welcome page and feature menu
 - `GET /health/live` — process liveness
 - `GET /health/ready` — database readiness
 - `migrate` command — applies the initial database migration

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 	"fmt"
 	"log"
@@ -11,6 +12,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+//go:embed static/index.html
+var welcomePage []byte
 
 type pinger interface {
 	Ping(context.Context) error
@@ -59,8 +63,10 @@ func main() {
 func newHandler(database pinger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"name":"FamilyPlace","status":"running"}`)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		if _, err := w.Write(welcomePage); err != nil {
+			log.Printf("write welcome page: %v", err)
+		}
 	})
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
