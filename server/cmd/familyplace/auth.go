@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 )
@@ -23,8 +25,10 @@ import (
 const (
 	sessionCookieName = "familyplace_session"
 	stateCookieName   = "familyplace_oauth_state"
+	csrfCookieName    = "familyplace_csrf"
 	sessionLifetime   = 30 * 24 * time.Hour
 	stateLifetime     = 10 * time.Minute
+	csrfLifetime      = 12 * time.Hour
 )
 
 type familyUser struct {
@@ -33,6 +37,9 @@ type familyUser struct {
 	Email         string `json:"email"`
 	Name          string `json:"name"`
 	PictureURL    string `json:"picture_url"`
+	Username      string `json:"username"`
+	Role          string `json:"role"`
+	Active        bool   `json:"active"`
 }
 
 type publicUser struct {
@@ -40,6 +47,9 @@ type publicUser struct {
 	Email      string `json:"email"`
 	Name       string `json:"name"`
 	PictureURL string `json:"picture_url"`
+	Username   string `json:"username"`
+	Role       string `json:"role"`
+	Active     bool   `json:"active"`
 }
 
 type authStore interface {
@@ -47,6 +57,10 @@ type authStore interface {
 	createSession(context.Context, string, string, time.Time) error
 	getUserBySession(context.Context, string) (*familyUser, error)
 	deleteSession(context.Context, string) error
+	authenticateLocal(context.Context, string, string) (*familyUser, error)
+	listUsers(context.Context) ([]familyUser, error)
+	createLocalUser(context.Context, string, string, string, string) error
+	setUserActive(context.Context, string, bool) error
 }
 
 type authHandler struct {
@@ -173,11 +187,54 @@ func (h *authHandler) callback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sessionToken, err := randomToken()
-	if err != nil {
-		log.Printf("create session token: %v", err)
+	if err := h.startSession(w, r, user); err != nil {
+		log.Printf("create session: %v", err)
 		http.Error(w, "Unable to create session", http.StatusInternalServerError)
 		return
+	}
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+func (h *authHandler) localLogin(w http.ResponseWriter, r *http.Request) {
+	if h.store == nil {
+		http.Error(w, "Local sign-in is unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	if !validCSRF(r) {
+		http.Error(w, "Sign-in request is invalid", http.StatusForbidden)
+		return
+	}
+
+	username := strings.TrimSpace(r.FormValue("username"))
+	password := r.FormValue("password")
+	if username == "" || password == "" {
+		http.Error(w, "Username and password are required", http.StatusBadRequest)
+		return
+	}
+
+	user, err := h.store.authenticateLocal(r.Context(), username, password)
+	if err != nil {
+		log.Printf("authenticate local user: %v", err)
+		http.Error(w, "Unable to sign in", http.StatusInternalServerError)
+		return
+	}
+	if user == nil {
+		http.Error(w, "Invalid username or password", http.StatusUnauthorized)
+		return
+	}
+
+	if err := h.startSession(w, r, user); err != nil {
+		log.Printf("create local session: %v", err)
+		http.Error(w, "Unable to create session", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
+func (h *authHandler) startSession(w http.ResponseWriter, r *http.Request, user *familyUser) error {
+	sessionToken, err := randomToken()
+	if err != nil {
+		return fmt.Errorf("create session token: %w", err)
 	}
 
 	expiresAt := time.Now().Add(sessionLifetime)
@@ -187,13 +244,11 @@ func (h *authHandler) callback(w http.ResponseWriter, r *http.Request) {
 		hashSessionToken(sessionToken, h.sessionSecret),
 		expiresAt,
 	); err != nil {
-		log.Printf("create session: %v", err)
-		http.Error(w, "Unable to create session", http.StatusInternalServerError)
-		return
+		return err
 	}
 
 	setAuthCookie(w, sessionCookieName, sessionToken, sessionLifetime, h.secureCookies)
-	http.Redirect(w, r, "/", http.StatusFound)
+	return nil
 }
 
 func (h *authHandler) logout(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +280,9 @@ func (h *authHandler) me(w http.ResponseWriter, r *http.Request) {
 		Email:      user.Email,
 		Name:       user.Name,
 		PictureURL: user.PictureURL,
+		Username:   user.Username,
+		Role:       user.Role,
+		Active:     user.Active,
 	}
 	if err := json.NewEncoder(w).Encode(public); err != nil {
 		log.Printf("encode current user: %v", err)
@@ -249,11 +307,26 @@ func currentUser(r *http.Request, store authStore, sessionSecret string) *family
 	return user
 }
 
-func signInPanel() string {
-	return `<a class="google-button" href="/auth/google" aria-label="Continue with Google">
+func signInPanel(csrfToken string) string {
+	return fmt.Sprintf(`<div class="auth-options">
+<a class="google-button" href="/auth/google" aria-label="Continue with Google">
   <span class="google-mark" aria-hidden="true">G</span>
   <span>Continue with Google</span>
-</a>`
+</a>
+<div class="auth-divider"><span>or use a local account</span></div>
+<form class="local-login" action="/auth/local" method="post">
+  <input type="hidden" name="csrf" value="%s">
+  <label>
+    <span>Username</span>
+    <input name="username" autocomplete="username" required>
+  </label>
+  <label>
+    <span>Password</span>
+    <input name="password" type="password" autocomplete="current-password" required>
+  </label>
+  <button type="submit">Sign in</button>
+</form>
+</div>`, html.EscapeString(csrfToken))
 }
 
 func signedInPanel(user *familyUser) string {
@@ -262,13 +335,28 @@ func signedInPanel(user *familyUser) string {
 		displayName = user.Email
 	}
 
+	adminLink := ""
+	if user.Role == "admin" {
+		adminLink = `<a href="/admin/users">Manage users</a>`
+	}
+
 	return fmt.Sprintf(
 		`<div class="signed-in-panel">
   <span>Signed in as <strong>%s</strong></span>
+  %s
   <a href="/auth/logout">Sign out</a>
 </div>`,
 		html.EscapeString(displayName),
+		adminLink,
 	)
+}
+
+func validCSRF(r *http.Request) bool {
+	cookie, err := r.Cookie(csrfCookieName)
+	if err != nil {
+		return false
+	}
+	return hmac.Equal([]byte(r.FormValue("csrf")), []byte(cookie.Value))
 }
 
 func randomToken() (string, error) {
@@ -318,4 +406,45 @@ func clearAuthCookie(w http.ResponseWriter, name string, secure bool) {
 
 func isSecureBaseURL(baseURL string) bool {
 	return strings.HasPrefix(strings.ToLower(baseURL), "https://")
+}
+
+func seedLocalAdmin(ctx context.Context, pool *pgxpool.Pool) error {
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte("admin"), bcrypt.DefaultCost)
+	if err != nil {
+		return fmt.Errorf("hash local admin password: %w", err)
+	}
+
+	if _, err := pool.Exec(ctx, `
+INSERT INTO users (
+    id,
+    google_subject,
+    email,
+    name,
+    username,
+    password_hash,
+    role,
+    auth_provider,
+    is_active
+)
+VALUES (
+    'local-admin',
+    'local:admin',
+    'admin@local.familyplace',
+    'Admin',
+    'admin',
+    $1,
+    'admin',
+    'local',
+    TRUE
+)
+ON CONFLICT (google_subject) DO UPDATE SET
+    password_hash = EXCLUDED.password_hash,
+    role = 'admin',
+    is_active = TRUE,
+    name = 'Admin'`,
+		string(passwordHash),
+	); err != nil {
+		return fmt.Errorf("seed local admin: %w", err)
+	}
+	return nil
 }

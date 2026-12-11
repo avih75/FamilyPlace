@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -18,7 +19,9 @@ type stubPinger struct {
 }
 
 type stubAuthStore struct {
-	user *familyUser
+	user      *familyUser
+	localUser *familyUser
+	users     []familyUser
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -53,6 +56,22 @@ func (s stubAuthStore) deleteSession(context.Context, string) error {
 	return nil
 }
 
+func (s stubAuthStore) authenticateLocal(context.Context, string, string) (*familyUser, error) {
+	return s.localUser, nil
+}
+
+func (s stubAuthStore) listUsers(context.Context) ([]familyUser, error) {
+	return s.users, nil
+}
+
+func (s stubAuthStore) createLocalUser(context.Context, string, string, string, string) error {
+	return nil
+}
+
+func (s stubAuthStore) setUserActive(context.Context, string, bool) error {
+	return nil
+}
+
 func (p stubPinger) Ping(context.Context) error {
 	return p.err
 }
@@ -71,6 +90,9 @@ func TestRoot(t *testing.T) {
 	}
 	if !strings.Contains(response.Body.String(), "Continue with Google") {
 		t.Fatal("welcome page does not contain Google sign-in")
+	}
+	if !strings.Contains(response.Body.String(), `name="username"`) {
+		t.Fatal("welcome page does not contain local sign-in")
 	}
 }
 
@@ -109,7 +131,7 @@ func TestRootRendersWelcomeMenu(t *testing.T) {
 }
 
 func TestWelcomePageRendersVersionAndCommit(t *testing.T) {
-	page := string(renderWelcomePage("1.2.3", "abc123", signInPanel()))
+	page := string(renderWelcomePage("1.2.3", "abc123", signInPanel("csrf")))
 
 	for _, buildInfo := range []string{
 		"Version 1.2.3",
@@ -118,6 +140,79 @@ func TestWelcomePageRendersVersionAndCommit(t *testing.T) {
 		if !strings.Contains(page, buildInfo) {
 			t.Errorf("welcome page does not contain build info %q", buildInfo)
 		}
+	}
+}
+
+func TestLocalLoginCreatesSession(t *testing.T) {
+	store := stubAuthStore{
+		localUser: &familyUser{
+			ID:       "local-admin",
+			Username: "admin",
+			Name:     "Admin",
+			Role:     "admin",
+			Active:   true,
+		},
+	}
+	handler := newHandlerWithAuth(store, store, nil, "test-secret")
+	form := url.Values{
+		"csrf":     {"csrf-token"},
+		"username": {"admin"},
+		"password": {"admin"},
+	}
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/auth/local",
+		strings.NewReader(form.Encode()),
+	)
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "csrf-token"})
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusFound)
+	}
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == sessionCookieName {
+			return
+		}
+	}
+	t.Fatal("session cookie was not set")
+}
+
+func TestAdminUsersPage(t *testing.T) {
+	store := stubAuthStore{
+		user: &familyUser{
+			ID:       "local-admin",
+			Username: "admin",
+			Name:     "Admin",
+			Role:     "admin",
+			Active:   true,
+		},
+		users: []familyUser{
+			{
+				ID:       "local-admin",
+				Username: "admin",
+				Name:     "Admin",
+				Role:     "admin",
+				Active:   true,
+			},
+		},
+	}
+	handler := newHandlerWithAuth(store, store, nil, "test-secret")
+	request := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, "User management") || !strings.Contains(body, "Create local user") {
+		t.Fatal("admin user management page was not rendered")
 	}
 }
 

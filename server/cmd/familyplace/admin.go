@@ -1,0 +1,140 @@
+package main
+
+import (
+	_ "embed"
+	"html/template"
+	"log"
+	"net/http"
+	"strconv"
+	"strings"
+)
+
+//go:embed static/admin-users.html
+var adminUsersPage []byte
+
+var adminUsersTemplate = template.Must(
+	template.New("admin-users").Parse(string(adminUsersPage)),
+)
+
+type adminUsersData struct {
+	CSRFToken string
+	Users     []familyUser
+	Error     string
+}
+
+func (h *authHandler) adminUsers(w http.ResponseWriter, r *http.Request) {
+	admin := h.requireAdmin(w, r)
+	if admin == nil {
+		return
+	}
+
+	users, err := h.store.listUsers(r.Context())
+	if err != nil {
+		log.Printf("list users: %v", err)
+		http.Error(w, "Unable to load users", http.StatusInternalServerError)
+		return
+	}
+
+	csrfToken, err := randomToken()
+	if err != nil {
+		log.Printf("create admin CSRF token: %v", err)
+		http.Error(w, "Unable to load user management", http.StatusInternalServerError)
+		return
+	}
+	setAuthCookie(w, csrfCookieName, csrfToken, csrfLifetime, h.secureCookies)
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := adminUsersTemplate.Execute(w, adminUsersData{
+		CSRFToken: csrfToken,
+		Users:     users,
+		Error:     r.URL.Query().Get("error"),
+	}); err != nil {
+		log.Printf("render admin users page: %v", err)
+	}
+}
+
+func (h *authHandler) createLocalUser(w http.ResponseWriter, r *http.Request) {
+	if h.requireAdmin(w, r) == nil {
+		return
+	}
+	if !validCSRF(r) {
+		http.Error(w, "User creation request is invalid", http.StatusForbidden)
+		return
+	}
+
+	username := strings.TrimSpace(r.FormValue("username"))
+	name := strings.TrimSpace(r.FormValue("name"))
+	password := r.FormValue("password")
+	role := r.FormValue("role")
+
+	if username == "" || name == "" || password == "" {
+		http.Redirect(w, r, "/admin/users?error=missing-fields", http.StatusSeeOther)
+		return
+	}
+	if len(username) < 3 {
+		http.Redirect(w, r, "/admin/users?error=username-too-short", http.StatusSeeOther)
+		return
+	}
+	if len(password) < 8 {
+		http.Redirect(w, r, "/admin/users?error=password-too-short", http.StatusSeeOther)
+		return
+	}
+	if role != "admin" && role != "member" {
+		http.Redirect(w, r, "/admin/users?error=invalid-role", http.StatusSeeOther)
+		return
+	}
+
+	if err := h.store.createLocalUser(r.Context(), username, password, name, role); err != nil {
+		log.Printf("create local user: %v", err)
+		http.Redirect(w, r, "/admin/users?error=create-failed", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
+}
+
+func (h *authHandler) setUserActive(w http.ResponseWriter, r *http.Request) {
+	admin := h.requireAdmin(w, r)
+	if admin == nil {
+		return
+	}
+	if !validCSRF(r) {
+		http.Error(w, "User update request is invalid", http.StatusForbidden)
+		return
+	}
+
+	userID := r.PathValue("id")
+	active, err := strconv.ParseBool(r.FormValue("active"))
+	if userID == "" || err != nil {
+		http.Redirect(w, r, "/admin/users?error=invalid-user", http.StatusSeeOther)
+		return
+	}
+	if admin.ID == userID && !active {
+		http.Redirect(w, r, "/admin/users?error=cannot-disable-admin", http.StatusSeeOther)
+		return
+	}
+
+	if err := h.store.setUserActive(r.Context(), userID, active); err != nil {
+		log.Printf("set user active state: %v", err)
+		http.Redirect(w, r, "/admin/users?error=update-failed", http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/users", http.StatusSeeOther)
+}
+
+func (h *authHandler) requireAdmin(w http.ResponseWriter, r *http.Request) *familyUser {
+	if h.store == nil {
+		http.Error(w, "User management is unavailable", http.StatusServiceUnavailable)
+		return nil
+	}
+
+	user := currentUser(r, h.store, h.sessionSecret)
+	if user == nil {
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+		return nil
+	}
+	if user.Role != "admin" {
+		http.Error(w, "Admin access required", http.StatusForbidden)
+		return nil
+	}
+	return user
+}

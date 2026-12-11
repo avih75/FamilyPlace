@@ -93,7 +93,14 @@ func newHandlerWithAuth(
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		panel := signInPanel()
+		csrfToken, err := randomToken()
+		if err != nil {
+			log.Printf("create root CSRF token: %v", err)
+			http.Error(w, "Unable to load FamilyPlace", http.StatusInternalServerError)
+			return
+		}
+		setAuthCookie(w, csrfCookieName, csrfToken, csrfLifetime, auth.secureCookies)
+		panel := signInPanel(csrfToken)
 		if user := currentUser(r, store, sessionSecret); user != nil {
 			panel = signedInPanel(user)
 		}
@@ -118,6 +125,10 @@ func newHandlerWithAuth(
 	mux.HandleFunc("GET /auth/google/callback", auth.callback)
 	mux.HandleFunc("GET /auth/logout", auth.logout)
 	mux.HandleFunc("GET /auth/me", auth.me)
+	mux.HandleFunc("POST /auth/local", auth.localLogin)
+	mux.HandleFunc("GET /admin/users", auth.adminUsers)
+	mux.HandleFunc("POST /admin/users", auth.createLocalUser)
+	mux.HandleFunc("POST /admin/users/{id}/active", auth.setUserActive)
 	return mux
 }
 
@@ -157,9 +168,22 @@ CREATE TABLE IF NOT EXISTS users (
     email TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL DEFAULT '',
     picture_url TEXT NOT NULL DEFAULT '',
+    username TEXT,
+    password_hash TEXT,
+    role TEXT NOT NULL DEFAULT 'member',
+    auth_provider TEXT NOT NULL DEFAULT 'google',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS username TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'google';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+
+CREATE UNIQUE INDEX IF NOT EXISTS users_username_idx ON users(username) WHERE username IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -174,9 +198,16 @@ CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
 INSERT INTO schema_migrations (version)
 VALUES ('0002_google_users')
 ON CONFLICT (version) DO NOTHING;
+
+INSERT INTO schema_migrations (version)
+VALUES ('0003_local_admin')
+ON CONFLICT (version) DO NOTHING;
 `
 	if _, err := pool.Exec(ctx, migration); err != nil {
 		return fmt.Errorf("apply initial migration: %w", err)
+	}
+	if err := seedLocalAdmin(ctx, pool); err != nil {
+		return err
 	}
 	return nil
 }
