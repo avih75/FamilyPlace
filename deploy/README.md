@@ -1,0 +1,79 @@
+# FamilyPlace Docker Compose Deployment
+
+This directory contains the Docker Compose project used by GitHub Actions for both development and production.
+
+## GitHub environments
+
+Create:
+
+- `development`
+- `production`
+
+The `production` environment should require reviewer approval.
+
+## Required environment variables
+
+GitHub environment variables:
+
+- `FAMILYPLACE_PORT`
+- `FAMILYPLACE_BASE_URL`
+
+GitHub environment secrets:
+
+- `POSTGRES_PASSWORD`
+- `FAMILYPLACE_SESSION_SECRET`
+
+The workflow also supplies `GITHUB_TOKEN` to the runner for GHCR access.
+
+## Runner labels
+
+Development runner:
+
+```text
+self-hosted, Windows, X64, development
+```
+
+Production runner:
+
+```text
+self-hosted, Linux, X64, production
+```
+
+The runner must be able to execute `docker compose` and must start automatically after a reboot.
+
+## Application image contract
+
+The repository root must contain a `Dockerfile`.
+
+The application image must:
+
+- Start the server when run without arguments.
+- Accept `migrate` as an argument and run database migrations.
+- Listen on container port `8080`.
+- Expose `GET /health/ready` on port `8080`.
+- Read the environment variables declared in `docker-compose.yml`.
+
+The workflow builds an immutable image tagged with the Git commit SHA and deploys that exact tag.
+
+## Compose project
+
+The project creates:
+
+- A separate app container
+- A PostgreSQL 18 container
+- A dedicated database volume
+- A dedicated uploads volume
+- A dedicated network
+
+Development and production use separate project names and separate volumes.
+
+## Deployment sequence
+
+1. Build and push the application image to GHCR.
+2. Log in to GHCR on the target runner.
+3. Pull the application and PostgreSQL images.
+4. Run database migrations in a temporary app container.
+5. Start or update the Compose project.
+6. Check `GET /health/ready`.
+
+The deployment scripts create a protected env file in the runner temporary directory. The env file is not committed to the repository.
