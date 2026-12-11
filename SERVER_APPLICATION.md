@@ -31,6 +31,8 @@ The footer displays the semantic application version and the Git commit used to 
 
 Google sign-in creates or updates a database-backed family user and stores a secure, expiring session cookie. The OAuth client secret is used only by the server.
 
+For the complete setup procedure, see [GOOGLE_OAUTH_SETUP.md](./GOOGLE_OAUTH_SETUP.md).
+
 ### Google OAuth setup
 
 1. Create a Google OAuth 2.0 Web application in Google Cloud.
