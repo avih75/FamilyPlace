@@ -43,11 +43,13 @@ function Invoke-Compose {
     }
 }
 
-Write-Host "GHCR credential length: $($env:GHCR_PASSWORD.Length)"
-$credentialHash = [Security.Cryptography.SHA256]::Create().ComputeHash([Text.Encoding]::UTF8.GetBytes($env:GHCR_PASSWORD))
-Write-Host "GHCR credential SHA256: $(([BitConverter]::ToString($credentialHash)).Replace('-', ''))"
-$env:GHCR_PASSWORD | docker login ghcr.io --username $env:GHCR_USERNAME --password-stdin
-if ($LASTEXITCODE -ne 0) {
+$passwordFile = Join-Path $env:RUNNER_TEMP "familyplace-ghcr-password"
+[IO.File]::WriteAllText($passwordFile, $env:GHCR_PASSWORD, [Text.UTF8Encoding]::new($false))
+$loginCommand = 'docker login ghcr.io --username ' + $env:GHCR_USERNAME + ' --password-stdin < "' + $passwordFile + '"'
+& cmd.exe /d /c $loginCommand
+$loginExitCode = $LASTEXITCODE
+Remove-Item -LiteralPath $passwordFile -Force
+if ($loginExitCode -ne 0) {
     throw "GHCR login failed."
 }
 
