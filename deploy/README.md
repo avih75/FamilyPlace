@@ -77,3 +77,15 @@ Development and production use separate project names and separate volumes.
 6. Check `GET /health/ready`.
 
 The deployment scripts create a protected env file in the runner temporary directory. The env file is not committed to the repository.
+
+## Server application pipeline
+
+The `serverApplicationDeploy` workflow:
+
+- Runs Go tests and `go vet`.
+- Validates the Compose project.
+- Builds and publishes the server image to GHCR.
+- Deploys to development or production.
+- Runs database migrations.
+- Checks `/health/ready`.
+- Publishes `SERVER_APPLICATION.md` as GitHub release notes after production deployment.

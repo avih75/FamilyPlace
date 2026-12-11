@@ -1,10 +1,6 @@
 name: prerequiesitDeploy
 
 on:
-  push:
-    branches:
-      - develop
-      - main
   workflow_dispatch:
     inputs:
       environment:
@@ -74,7 +70,7 @@ jobs:
 
   deploy-development:
     name: Deploy development
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'development' || github.event_name == 'push' && github.ref == 'refs/heads/develop'
+    if: github.event.inputs.environment == 'development'
     needs: build
     runs-on:
       - self-hosted
@@ -102,7 +98,7 @@ jobs:
 
   deploy-production:
     name: Deploy production
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production' || github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event.inputs.environment == 'production'
     needs: build
     runs-on:
       - self-hosted
