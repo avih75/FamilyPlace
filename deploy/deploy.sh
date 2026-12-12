@@ -41,8 +41,25 @@ FAMILYPLACE_SMTP_PASSWORD=${FAMILYPLACE_SMTP_PASSWORD:-}
 FAMILYPLACE_SMTP_FROM=${FAMILYPLACE_SMTP_FROM:-}
 EOF
 
+compose_files=(-f "${compose_file}")
+if [[ "${FAMILYPLACE_ENVIRONMENT}" == "development" ]]; then
+  lan_bind_ip="$(ip -4 route get 1.1.1.1 | awk '{ for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit } }')"
+  if [[ -z "${lan_bind_ip}" ]]; then
+    echo "Could not determine the development host's LAN IPv4 address." >&2
+    exit 1
+  fi
+  tailscale_bind_ip="$(tailscale ip -4)"
+  if [[ -z "${tailscale_bind_ip}" ]]; then
+    echo "Could not determine the development host's Tailscale IPv4 address." >&2
+    exit 1
+  fi
+  printf 'FAMILYPLACE_LAN_BIND_IP=%s\nFAMILYPLACE_TAILSCALE_BIND_IP=%s\n' \
+    "${lan_bind_ip}" "${tailscale_bind_ip}" >> "${env_file}"
+  compose_files+=(-f "${GITHUB_WORKSPACE}/deploy/docker-compose.lan.yml")
+fi
+
 compose() {
-  docker compose --project-name "${project_name}" --env-file "${env_file}" -f "${compose_file}" "$@"
+  docker compose --project-name "${project_name}" --env-file "${env_file}" "${compose_files[@]}" "$@"
 }
 
 echo "${GHCR_PASSWORD}" | docker login ghcr.io --username "${GHCR_USERNAME}" --password-stdin
