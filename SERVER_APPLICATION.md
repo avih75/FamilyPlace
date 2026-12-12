@@ -11,6 +11,19 @@ The server application is a Go service that provides the FamilyPlace API and hea
 - `GET /auth/google/callback` — completes Google sign-in
 - `GET /auth/logout` — removes the current session
 - `GET /auth/me` — returns the current signed-in user
+- `GET /signup` — displays an invitation signup page
+- `POST /auth/signup` — creates an invited local user
+- `GET /admin/users` — displays local user management
+- `POST /admin/users/invite` — creates and sends an email invitation
+- `GET /shopping` — displays the user's shopping lists
+- `GET /shopping/lists/{id}` — displays a shopping list table
+- `POST /shopping/lists/{id}/items` — adds a shopping item
+- `POST /shopping/lists/{id}/items/{itemId}/status` — updates item status
+- `POST /shopping/lists/{id}/duplicate` — duplicates a list
+- `POST /shopping/lists/{id}/copy` — copies selected items
+- `POST /shopping/lists/{id}/share` — updates member permissions
+- `GET /shopping/templates` — displays always-included products
+- `POST /shopping/templates` — adds an always-included product
 - `migrate` command — applies the initial database migration
 
 ## Runtime configuration

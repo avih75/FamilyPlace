@@ -40,6 +40,7 @@ type familyUser struct {
 	Username      string `json:"username"`
 	Role          string `json:"role"`
 	Active        bool   `json:"active"`
+	Phone         string `json:"phone"`
 }
 
 type publicUser struct {
@@ -50,6 +51,7 @@ type publicUser struct {
 	Username   string `json:"username"`
 	Role       string `json:"role"`
 	Active     bool   `json:"active"`
+	Phone      string `json:"phone"`
 }
 
 type authStore interface {
@@ -61,6 +63,17 @@ type authStore interface {
 	listUsers(context.Context) ([]familyUser, error)
 	createLocalUser(context.Context, string, string, string, string) error
 	setUserActive(context.Context, string, bool) error
+	createInvitation(context.Context, string, string, string, string, time.Time) error
+	getInvitation(context.Context, string) (*invitation, error)
+	createInvitedUser(context.Context, string, string, string, string, string) (*familyUser, error)
+}
+
+type invitation struct {
+	Email     string
+	Role      string
+	InvitedBy string
+	ExpiresAt time.Time
+	Accepted  bool
 }
 
 type authHandler struct {
@@ -231,6 +244,82 @@ func (h *authHandler) localLogin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
+func (h *authHandler) signupPage(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token == "" {
+		http.Error(w, "Invitation token is missing", http.StatusBadRequest)
+		return
+	}
+
+	invite, err := h.store.getInvitation(r.Context(), hashInvitationToken(token))
+	if err != nil {
+		log.Printf("get invitation: %v", err)
+		http.Error(w, "Unable to load invitation", http.StatusInternalServerError)
+		return
+	}
+	if invite == nil || invite.Accepted || time.Now().After(invite.ExpiresAt) {
+		http.Error(w, "Invitation is invalid or expired", http.StatusBadRequest)
+		return
+	}
+
+	csrfToken, err := randomToken()
+	if err != nil {
+		http.Error(w, "Unable to load signup", http.StatusInternalServerError)
+		return
+	}
+	setAuthCookie(w, csrfCookieName, csrfToken, csrfLifetime, h.secureCookies)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := signupTemplate.Execute(w, signupData{
+		Email:     invite.Email,
+		Token:     token,
+		CSRFToken: csrfToken,
+	}); err != nil {
+		log.Printf("render signup page: %v", err)
+	}
+}
+
+func (h *authHandler) signup(w http.ResponseWriter, r *http.Request) {
+	if h.store == nil || !validCSRF(r) {
+		http.Error(w, "Signup request is invalid", http.StatusForbidden)
+		return
+	}
+
+	token := r.FormValue("token")
+	username := strings.TrimSpace(r.FormValue("username"))
+	name := strings.TrimSpace(r.FormValue("name"))
+	password := r.FormValue("password")
+	phone := strings.TrimSpace(r.FormValue("phone"))
+
+	if token == "" || username == "" || name == "" || password == "" || phone == "" {
+		http.Error(w, "All signup fields are required", http.StatusBadRequest)
+		return
+	}
+	if len(password) < 8 {
+		http.Error(w, "Password must contain at least 8 characters", http.StatusBadRequest)
+		return
+	}
+
+	user, err := h.store.createInvitedUser(
+		r.Context(),
+		hashInvitationToken(token),
+		username,
+		password,
+		name,
+		phone,
+	)
+	if err != nil {
+		log.Printf("create invited user: %v", err)
+		http.Error(w, "Unable to create account", http.StatusBadRequest)
+		return
+	}
+	if err := h.startSession(w, r, user); err != nil {
+		log.Printf("create invited user session: %v", err)
+		http.Error(w, "Unable to create session", http.StatusInternalServerError)
+		return
+	}
+	http.Redirect(w, r, "/", http.StatusFound)
+}
+
 func (h *authHandler) startSession(w http.ResponseWriter, r *http.Request, user *familyUser) error {
 	sessionToken, err := randomToken()
 	if err != nil {
@@ -283,6 +372,7 @@ func (h *authHandler) me(w http.ResponseWriter, r *http.Request) {
 		Username:   user.Username,
 		Role:       user.Role,
 		Active:     user.Active,
+		Phone:      user.Phone,
 	}
 	if err := json.NewEncoder(w).Encode(public); err != nil {
 		log.Printf("encode current user: %v", err)
@@ -376,6 +466,11 @@ func hashSessionToken(token string, secret string) string {
 	mac := hmac.New(sha256.New, []byte(secret))
 	_, _ = mac.Write([]byte(token))
 	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func hashInvitationToken(token string) string {
+	digest := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(digest[:])
 }
 
 func setAuthCookie(w http.ResponseWriter, name string, value string, lifetime time.Duration, secure bool) {

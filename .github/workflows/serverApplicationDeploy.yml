@@ -124,6 +124,11 @@ jobs:
           FAMILYPLACE_SESSION_SECRET: ${{ secrets.FAMILYPLACE_SESSION_SECRET }}
           FAMILYPLACE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           FAMILYPLACE_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          FAMILYPLACE_SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          FAMILYPLACE_SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          FAMILYPLACE_SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          FAMILYPLACE_SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          FAMILYPLACE_SMTP_FROM: ${{ secrets.SMTP_FROM }}
           GHCR_USERNAME: ${{ github.actor }}
           GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
         run: ./deploy/deploy.ps1
@@ -154,6 +159,11 @@ jobs:
           FAMILYPLACE_SESSION_SECRET: ${{ secrets.FAMILYPLACE_SESSION_SECRET }}
           FAMILYPLACE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           FAMILYPLACE_GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          FAMILYPLACE_SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          FAMILYPLACE_SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          FAMILYPLACE_SMTP_USERNAME: ${{ secrets.SMTP_USERNAME }}
+          FAMILYPLACE_SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          FAMILYPLACE_SMTP_FROM: ${{ secrets.SMTP_FROM }}
           GHCR_USERNAME: ${{ github.actor }}
           GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
         run: ./deploy/deploy.sh

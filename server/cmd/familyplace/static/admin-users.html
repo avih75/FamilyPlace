@@ -201,21 +201,17 @@
     <p class="error">{{.Error}}</p>
     {{end}}
 
+    {{if .InviteURL}}
+    <p class="error">Email was not sent. Invitation link: {{.InviteURL}}</p>
+    {{end}}
+
     <section class="panel">
-      <h2>Create local user</h2>
-      <form class="create-form" action="/admin/users" method="post">
+      <h2>Invite a family user</h2>
+      <form class="create-form" action="/admin/users/invite" method="post">
         <input type="hidden" name="csrf" value="{{.CSRFToken}}">
         <label>
-          <span>Username</span>
-          <input name="username" autocomplete="off" required>
-        </label>
-        <label>
-          <span>Display name</span>
-          <input name="name" autocomplete="off" required>
-        </label>
-        <label>
-          <span>Password</span>
-          <input name="password" type="password" autocomplete="new-password" required>
+          <span>Email</span>
+          <input name="email" type="email" autocomplete="email" required>
         </label>
         <label>
           <span>Role</span>
@@ -224,7 +220,7 @@
             <option value="admin">Admin</option>
           </select>
         </label>
-        <button type="submit">Create user</button>
+        <button type="submit">Send invitation</button>
       </form>
     </section>
 

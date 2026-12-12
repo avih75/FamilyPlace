@@ -89,6 +89,13 @@ func newHandlerWithAuth(
 		sessionSecret: sessionSecret,
 		secureCookies: isSecureBaseURL(os.Getenv("FAMILYPLACE_BASE_URL")),
 	}
+	shoppingStore, _ := store.(shoppingStore)
+	shopping := &shoppingHandler{
+		store:         shoppingStore,
+		auth:          store,
+		sessionSecret: sessionSecret,
+		secureCookies: auth.secureCookies,
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
@@ -125,10 +132,23 @@ func newHandlerWithAuth(
 	mux.HandleFunc("GET /auth/google/callback", auth.callback)
 	mux.HandleFunc("GET /auth/logout", auth.logout)
 	mux.HandleFunc("GET /auth/me", auth.me)
+	mux.HandleFunc("GET /signup", auth.signupPage)
+	mux.HandleFunc("POST /auth/signup", auth.signup)
 	mux.HandleFunc("POST /auth/local", auth.localLogin)
 	mux.HandleFunc("GET /admin/users", auth.adminUsers)
+	mux.HandleFunc("POST /admin/users/invite", auth.inviteLocalUser)
 	mux.HandleFunc("POST /admin/users", auth.createLocalUser)
 	mux.HandleFunc("POST /admin/users/{id}/active", auth.setUserActive)
+	mux.HandleFunc("GET /shopping", shopping.index)
+	mux.HandleFunc("POST /shopping/lists", shopping.createList)
+	mux.HandleFunc("GET /shopping/lists/{id}", shopping.viewList)
+	mux.HandleFunc("POST /shopping/lists/{id}/items", shopping.addItem)
+	mux.HandleFunc("POST /shopping/lists/{id}/items/{itemId}/status", shopping.updateStatus)
+	mux.HandleFunc("POST /shopping/lists/{id}/duplicate", shopping.duplicateList)
+	mux.HandleFunc("POST /shopping/lists/{id}/copy", shopping.copyItems)
+	mux.HandleFunc("POST /shopping/lists/{id}/share", shopping.shareList)
+	mux.HandleFunc("GET /shopping/templates", shopping.templates)
+	mux.HandleFunc("POST /shopping/templates", shopping.createTemplate)
 	return mux
 }
 
@@ -182,6 +202,7 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS auth_provider TEXT NOT NULL DEFAULT 'google';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 
 CREATE UNIQUE INDEX IF NOT EXISTS users_username_idx ON users(username) WHERE username IS NOT NULL;
 
@@ -195,12 +216,80 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE INDEX IF NOT EXISTS sessions_user_id_idx ON sessions(user_id);
 CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
 
+CREATE TABLE IF NOT EXISTS invitations (
+    token_hash TEXT PRIMARY KEY,
+    email TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'member',
+    invited_by TEXT NOT NULL REFERENCES users(id),
+    expires_at TIMESTAMPTZ NOT NULL,
+    accepted_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS invitations_email_idx ON invitations(email);
+
 INSERT INTO schema_migrations (version)
 VALUES ('0002_google_users')
 ON CONFLICT (version) DO NOTHING;
 
 INSERT INTO schema_migrations (version)
 VALUES ('0003_local_admin')
+ON CONFLICT (version) DO NOTHING;
+
+INSERT INTO schema_migrations (version)
+VALUES ('0004_invitations')
+ON CONFLICT (version) DO NOTHING;
+
+CREATE TABLE IF NOT EXISTS shopping_lists (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    list_type TEXT NOT NULL CHECK (list_type IN ('electric', 'beauty', 'mixed')),
+    owner_id TEXT NOT NULL REFERENCES users(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS shopping_list_members (
+    list_id TEXT NOT NULL REFERENCES shopping_lists(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    can_add BOOLEAN NOT NULL DEFAULT FALSE,
+    can_delete BOOLEAN NOT NULL DEFAULT FALSE,
+    can_order BOOLEAN NOT NULL DEFAULT FALSE,
+    PRIMARY KEY (list_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS shopping_items (
+    id TEXT PRIMARY KEY,
+    list_id TEXT NOT NULL REFERENCES shopping_lists(id) ON DELETE CASCADE,
+    product_name TEXT NOT NULL,
+    quantity TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    brand TEXT NOT NULL DEFAULT '',
+    store TEXT NOT NULL DEFAULT '',
+    added_by TEXT NOT NULL REFERENCES users(id),
+    status TEXT NOT NULL DEFAULT 'new'
+        CHECK (status IN ('new', 'ordered', 'deleted', 'on_hold')),
+    added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS shopping_templates (
+    id TEXT PRIMARY KEY,
+    list_type TEXT NOT NULL CHECK (list_type IN ('electric', 'beauty', 'mixed')),
+    product_name TEXT NOT NULL,
+    quantity TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    brand TEXT NOT NULL DEFAULT '',
+    store TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS shopping_items_list_id_idx ON shopping_items(list_id);
+CREATE INDEX IF NOT EXISTS shopping_items_status_idx ON shopping_items(status);
+CREATE INDEX IF NOT EXISTS shopping_templates_type_idx ON shopping_templates(list_type);
+
+INSERT INTO schema_migrations (version)
+VALUES ('0005_shopping_lists')
 ON CONFLICT (version) DO NOTHING;
 `
 	if _, err := pool.Exec(ctx, migration); err != nil {

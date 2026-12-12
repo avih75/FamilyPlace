@@ -25,6 +25,11 @@ GitHub environment secrets:
 - `GHCR_PASSWORD`
 - `GOOGLE_CLIENT_ID`
 - `GOOGLE_CLIENT_SECRET`
+- `SMTP_HOST`
+- `SMTP_PORT`
+- `SMTP_USERNAME`
+- `SMTP_PASSWORD`
+- `SMTP_FROM`
 
 `GHCR_PASSWORD` must be a GitHub credential with `read:packages` permission.
 

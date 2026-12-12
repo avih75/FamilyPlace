@@ -19,9 +19,15 @@ type stubPinger struct {
 }
 
 type stubAuthStore struct {
-	user      *familyUser
-	localUser *familyUser
-	users     []familyUser
+	user        *familyUser
+	localUser   *familyUser
+	users       []familyUser
+	invite      *invitation
+	lists       []shoppingList
+	list        *shoppingList
+	items       []shoppingItem
+	permissions shoppingPermissions
+	templates   []shoppingTemplate
 }
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
@@ -69,6 +75,69 @@ func (s stubAuthStore) createLocalUser(context.Context, string, string, string, 
 }
 
 func (s stubAuthStore) setUserActive(context.Context, string, bool) error {
+	return nil
+}
+
+func (s stubAuthStore) createInvitation(context.Context, string, string, string, string, time.Time) error {
+	return nil
+}
+
+func (s stubAuthStore) getInvitation(context.Context, string) (*invitation, error) {
+	return s.invite, nil
+}
+
+func (s stubAuthStore) createInvitedUser(
+	context.Context,
+	string,
+	string,
+	string,
+	string,
+	string,
+) (*familyUser, error) {
+	return s.localUser, nil
+}
+
+func (s stubAuthStore) listShoppingLists(context.Context, string) ([]shoppingList, error) {
+	return s.lists, nil
+}
+
+func (s stubAuthStore) createShoppingList(context.Context, string, string, string) (*shoppingList, error) {
+	return s.list, nil
+}
+
+func (s stubAuthStore) getShoppingList(context.Context, string, string) (*shoppingList, []shoppingItem, shoppingPermissions, error) {
+	return s.list, s.items, s.permissions, nil
+}
+
+func (s stubAuthStore) addShoppingItem(context.Context, string, string, string, string, string, string, string) error {
+	return nil
+}
+
+func (s stubAuthStore) updateShoppingItemStatus(context.Context, string, string) error {
+	return nil
+}
+
+func (s stubAuthStore) deleteShoppingItem(context.Context, string) error {
+	return nil
+}
+
+func (s stubAuthStore) duplicateShoppingList(context.Context, string, string) (*shoppingList, error) {
+	return s.list, nil
+}
+
+func (s stubAuthStore) copyShoppingItems(context.Context, string, string, string, []string) error {
+	return nil
+}
+
+func (s stubAuthStore) shareShoppingList(context.Context, string, string, bool, bool, bool) error {
+	return nil
+}
+
+func (s stubAuthStore) listShoppingTemplates(context.Context, string) ([]shoppingTemplate, error) {
+	return s.templates, nil
+}
+
+func (s stubAuthStore) createShoppingTemplate(context.Context, string, string, string, string, string, string) error {
 	return nil
 }
 
@@ -211,8 +280,104 @@ func TestAdminUsersPage(t *testing.T) {
 		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
 	}
 	body := response.Body.String()
-	if !strings.Contains(body, "User management") || !strings.Contains(body, "Create local user") {
+	if !strings.Contains(body, "User management") || !strings.Contains(body, "Invite a family user") {
 		t.Fatal("admin user management page was not rendered")
+	}
+}
+
+func TestSignupPage(t *testing.T) {
+	store := stubAuthStore{
+		invite: &invitation{
+			Email:     "dana@example.test",
+			Role:      "member",
+			ExpiresAt: time.Now().Add(time.Hour),
+		},
+	}
+	handler := newHandlerWithAuth(store, store, nil, "test-secret")
+	request := httptest.NewRequest(http.MethodGet, "/signup?token=test-token", nil)
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	}
+	body := response.Body.String()
+	if !strings.Contains(body, "dana@example.test") || !strings.Contains(body, `name="phone"`) {
+		t.Fatal("signup page was not rendered")
+	}
+}
+
+func TestSignupCreatesSession(t *testing.T) {
+	store := stubAuthStore{
+		localUser: &familyUser{
+			ID:       "invited-user",
+			Username: "dana",
+			Name:     "Dana",
+			Role:     "member",
+			Active:   true,
+			Phone:    "050-1234567",
+		},
+	}
+	handler := newHandlerWithAuth(store, store, nil, "test-secret")
+	form := url.Values{
+		"csrf":     {"csrf-token"},
+		"token":    {"test-token"},
+		"username": {"dana"},
+		"name":     {"Dana"},
+		"password": {"password123"},
+		"phone":    {"050-1234567"},
+	}
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/auth/signup",
+		strings.NewReader(form.Encode()),
+	)
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "csrf-token"})
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusFound {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusFound)
+	}
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == sessionCookieName {
+			return
+		}
+	}
+	t.Fatal("session cookie was not set")
+}
+
+func TestShoppingIndex(t *testing.T) {
+	store := stubAuthStore{
+		user: &familyUser{
+			ID:     "member-1",
+			Name:   "Dana",
+			Role:   "member",
+			Active: true,
+		},
+		lists: []shoppingList{
+			{
+				ID:       "list-1",
+				Name:     "Weekly groceries",
+				ListType: "mixed",
+			},
+		},
+	}
+	handler := newHandlerWithAuth(store, store, nil, "test-secret")
+	request := httptest.NewRequest(http.MethodGet, "/shopping", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	}
+	if !strings.Contains(response.Body.String(), "Weekly groceries") {
+		t.Fatal("shopping index does not contain list")
 	}
 }
 

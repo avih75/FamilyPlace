@@ -41,13 +41,19 @@ The owner must be able to invite or remove users and assign roles.
 
 ### 3.1 Authentication and Family Management
 
-- Users must authenticate with Google OAuth.
+- Users can authenticate with a local username/password account.
+- Google OAuth is supported when Google credentials are configured.
+- The initial local administrator is `admin`.
 - Passwords must be stored only as strong hashes.
 - A user may belong to more than one family workspace.
 - A family owner can invite users.
 - Invitation links must expire.
 - Sessions must expire and support logout from all devices.
 - The application must support MFA as a future or optional requirement.
+- An administrator can invite a user by email.
+- An invitation expires after seven days.
+- An invited user must provide name, username, password, and phone number.
+- An invited user can sign in after accepting the invitation.
 
 ### 3.2 Shopping Lists
 
@@ -56,6 +62,15 @@ The owner must be able to invite or remove users and assign roles.
 - Assign quantities and units.
 - Mark an item as urgent.
 - Add a category and optional note.
+- Assign a list type: electric, beauty, or mixed.
+- Create a list from products configured as always included for that list type.
+- Share a list with selected users.
+- Configure per-user permissions for add, delete, and order.
+- An administrator can perform every list action.
+- Display product name, quantity, description, brand, store, added-by user, date, and status.
+- Support statuses: new, ordered, deleted, and on hold.
+- Copy selected products to another list.
+- Duplicate a list and its products.
 - Add an item to a list by text input or voice-to-text where the browser supports it.
 - Show who added or completed an item.
 - Allow one or more users to edit a list concurrently.

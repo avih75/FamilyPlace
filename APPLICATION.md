@@ -42,12 +42,22 @@ The application should feel like one product rather than separate tools. Users s
 ### 3.2 Shopping
 
 - Multiple shopping lists
+- List types: electric, beauty, or mixed
 - Item quantity, unit, category, urgency, and note
+- Product name, quantity, description, brand, and store
+- Added-by user and date
+- Status: new, ordered, deleted, or on hold
+- Copy selected products to another list
+- Duplicate a list
+- Always-included products for each list type
+- Per-user add, delete, and order permissions
 - Check/uncheck behavior
 - Real-time updates
 - Completed-item archive
 - Optional store and location
 - Future comparison of nearby and online stores
+
+The shopping list is displayed as a table on desktop and adapts to touch-friendly cards or stacked rows on phones.
 
 The shopping UI should optimize for fast mobile entry:
 

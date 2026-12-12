@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FamilyPlace - Shopping Lists</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #12263a;
+      --muted: #607286;
+      --surface: #ffffff;
+      --background: #f4f7f9;
+      --accent: #f3b61f;
+      --border: #dce5eb;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      background: var(--background);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    header,
+    main {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    header a {
+      color: var(--ink);
+      font-weight: 800;
+      text-decoration: none;
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(2rem, 6vw, 3.5rem);
+      letter-spacing: -0.04em;
+    }
+
+    .intro {
+      color: var(--muted);
+    }
+
+    .panel {
+      margin: 24px 0;
+      padding: 24px;
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      background: var(--surface);
+    }
+
+    .create-form {
+      display: grid;
+      grid-template-columns: 2fr 1fr auto;
+      gap: 12px;
+      align-items: end;
+    }
+
+    label {
+      display: grid;
+      gap: 7px;
+      color: var(--muted);
+      font-size: 0.86rem;
+      font-weight: 700;
+    }
+
+    input,
+    select,
+    button {
+      min-height: 44px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font: inherit;
+    }
+
+    input,
+    select {
+      width: 100%;
+      border: 1px solid var(--border);
+      background: #ffffff;
+      color: var(--ink);
+    }
+
+    button {
+      border: 0;
+      background: var(--ink);
+      color: #ffffff;
+      cursor: pointer;
+      font-weight: 800;
+    }
+
+    .list-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .list-card {
+      padding: 20px;
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      background: var(--surface);
+    }
+
+    .list-card a {
+      color: var(--ink);
+      font-size: 1.15rem;
+      font-weight: 800;
+      text-decoration: none;
+    }
+
+    .list-card p {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 0.86rem;
+    }
+
+    @media (max-width: 760px) {
+      .create-form {
+        grid-template-columns: 1fr;
+      }
+
+      .list-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="/">FamilyPlace</a>
+    <a href="/auth/logout">Sign out</a>
+  </header>
+
+  <main>
+    <h1>Shopping Lists</h1>
+    <p class="intro">Create, share, and manage family shopping lists.</p>
+
+    {{if .Error}}
+    <p>{{.Error}}</p>
+    {{end}}
+
+    <section class="panel">
+      <h2>Create a list</h2>
+      <form class="create-form" action="/shopping/lists" method="post">
+        <input type="hidden" name="csrf" value="{{.CSRFToken}}">
+        <label>
+          <span>List name</span>
+          <input name="name" required>
+        </label>
+        <label>
+          <span>List type</span>
+          <select name="list_type">
+            <option value="mixed">Mixed</option>
+            <option value="electric">Electric</option>
+            <option value="beauty">Beauty</option>
+          </select>
+        </label>
+        <button type="submit">Create</button>
+      </form>
+    </section>
+
+    <section>
+      <h2>Your lists</h2>
+      <div class="list-grid">
+        {{range .Lists}}
+        <article class="list-card">
+          <a href="/shopping/lists/{{.ID}}">{{.Name}}</a>
+          <p>{{.ListType}} list</p>
+        </article>
+        {{end}}
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -41,7 +41,7 @@ ON CONFLICT (google_subject) DO UPDATE SET
     picture_url = EXCLUDED.picture_url,
     updated_at = NOW()
 RETURNING id, google_subject, email, name, picture_url,
-          COALESCE(username, ''), role, is_active`,
+          COALESCE(username, ''), role, is_active, COALESCE(phone, '')`,
 		userID,
 		googleSubject,
 		email,
@@ -56,6 +56,7 @@ RETURNING id, google_subject, email, name, picture_url,
 		&user.Username,
 		&user.Role,
 		&user.Active,
+		&user.Phone,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("upsert Google user: %w", err)
@@ -88,7 +89,7 @@ func (s *postgresStore) getUserBySession(ctx context.Context, tokenHash string) 
 	var user familyUser
 	err := s.pool.QueryRow(ctx, `
 SELECT u.id, u.google_subject, u.email, u.name, u.picture_url,
-       COALESCE(u.username, ''), u.role, u.is_active
+       COALESCE(u.username, ''), u.role, u.is_active, COALESCE(u.phone, '')
 FROM sessions s
 JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = $1
@@ -104,6 +105,7 @@ WHERE s.token_hash = $1
 		&user.Username,
 		&user.Role,
 		&user.Active,
+		&user.Phone,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -134,7 +136,7 @@ func (s *postgresStore) authenticateLocal(
 	var passwordHash string
 	err := s.pool.QueryRow(ctx, `
 SELECT id, google_subject, email, name, picture_url,
-       COALESCE(username, ''), role, is_active, password_hash
+       COALESCE(username, ''), role, is_active, COALESCE(phone, ''), password_hash
 FROM users
 WHERE username = $1
   AND auth_provider = 'local'
@@ -149,6 +151,7 @@ WHERE username = $1
 		&user.Username,
 		&user.Role,
 		&user.Active,
+		&user.Phone,
 		&passwordHash,
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -166,7 +169,7 @@ WHERE username = $1
 func (s *postgresStore) listUsers(ctx context.Context) ([]familyUser, error) {
 	rows, err := s.pool.Query(ctx, `
 SELECT id, google_subject, email, name, picture_url,
-       COALESCE(username, ''), role, is_active
+       COALESCE(username, ''), role, is_active, COALESCE(phone, '')
 FROM users
 ORDER BY created_at, name`)
 	if err != nil {
@@ -186,9 +189,11 @@ ORDER BY created_at, name`)
 			&user.Username,
 			&user.Role,
 			&user.Active,
+			&user.Phone,
 		); err != nil {
 			return nil, fmt.Errorf("scan user: %w", err)
 		}
+
 		users = append(users, user)
 	}
 	if err := rows.Err(); err != nil {

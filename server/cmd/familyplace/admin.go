@@ -5,8 +5,11 @@ import (
 	"html/template"
 	"log"
 	"net/http"
+	"net/url"
+	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed static/admin-users.html
@@ -20,6 +23,7 @@ type adminUsersData struct {
 	CSRFToken string
 	Users     []familyUser
 	Error     string
+	InviteURL string
 }
 
 func (h *authHandler) adminUsers(w http.ResponseWriter, r *http.Request) {
@@ -48,9 +52,60 @@ func (h *authHandler) adminUsers(w http.ResponseWriter, r *http.Request) {
 		CSRFToken: csrfToken,
 		Users:     users,
 		Error:     r.URL.Query().Get("error"),
+		InviteURL: r.URL.Query().Get("invitation_url"),
 	}); err != nil {
 		log.Printf("render admin users page: %v", err)
 	}
+}
+
+func (h *authHandler) inviteLocalUser(w http.ResponseWriter, r *http.Request) {
+	admin := h.requireAdmin(w, r)
+	if admin == nil {
+		return
+	}
+	if !validCSRF(r) {
+		http.Error(w, "Invitation request is invalid", http.StatusForbidden)
+		return
+	}
+
+	email := strings.TrimSpace(r.FormValue("email"))
+	role := r.FormValue("role")
+	if email == "" || !strings.Contains(email, "@") {
+		http.Redirect(w, r, "/admin/users?error=invalid-email", http.StatusSeeOther)
+		return
+	}
+	if role != "admin" && role != "member" {
+		http.Redirect(w, r, "/admin/users?error=invalid-role", http.StatusSeeOther)
+		return
+	}
+
+	token, err := randomToken()
+	if err != nil {
+		log.Printf("create invitation token: %v", err)
+		http.Redirect(w, r, "/admin/users?error=invite-failed", http.StatusSeeOther)
+		return
+	}
+	expiresAt := time.Now().Add(7 * 24 * time.Hour)
+	if err := h.store.createInvitation(
+		r.Context(),
+		email,
+		role,
+		admin.ID,
+		hashInvitationToken(token),
+		expiresAt,
+	); err != nil {
+		log.Printf("create invitation: %v", err)
+		http.Redirect(w, r, "/admin/users?error=invite-failed", http.StatusSeeOther)
+		return
+	}
+
+	link := strings.TrimRight(os.Getenv("FAMILYPLACE_BASE_URL"), "/") + "/signup?token=" + url.QueryEscape(token)
+	if err := sendInvitationEmail(email, link); err != nil {
+		log.Printf("send invitation email: %v", err)
+		http.Redirect(w, r, "/admin/users?invitation_url="+url.QueryEscape(link), http.StatusSeeOther)
+		return
+	}
+	http.Redirect(w, r, "/admin/users?invited=1", http.StatusSeeOther)
 }
 
 func (h *authHandler) createLocalUser(w http.ResponseWriter, r *http.Request) {
