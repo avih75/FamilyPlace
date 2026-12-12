@@ -88,10 +88,10 @@ VALUES ($1, $2, TRUE, TRUE, TRUE)`,
 INSERT INTO shopping_items (
     id, list_id, product_name, quantity, description, brand, store, added_by, status
 )
-SELECT md5(random()::text || clock_timestamp()::text), $2, product_name,
-       quantity, description, brand, store, $3, 'new'
+SELECT md5(random()::text || clock_timestamp()::text), $1, product_name,
+       quantity, description, brand, store, $2, 'new'
 FROM shopping_templates
-WHERE list_type = $4`,
+WHERE list_type = $3`,
 		list.ID,
 		userID,
 		listType,

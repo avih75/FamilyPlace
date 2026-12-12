@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"os"
@@ -18,10 +19,22 @@ import (
 //go:embed static/index.html
 var welcomePage []byte
 
+var welcomeTemplate = parseUITemplate("welcome", welcomePage)
+
 var (
 	version = "dev"
 	commit  = "unknown"
 )
+
+type welcomePageData struct {
+	Lang        string
+	ReturnURL   string
+	Version     string
+	Commit      string
+	ShortCommit string
+	AuthPanel   template.HTML
+	ShowMenu    bool
+}
 
 type pinger interface {
 	Ping(context.Context) error
@@ -103,17 +116,36 @@ func newHandlerWithAuth(
 		csrfToken, err := randomToken()
 		if err != nil {
 			log.Printf("create root CSRF token: %v", err)
-			http.Error(w, "Unable to load FamilyPlace", http.StatusInternalServerError)
+			localizedError(w, r, "Unable to load FamilyPlace", http.StatusInternalServerError)
 			return
 		}
 		setAuthCookie(w, csrfCookieName, csrfToken, csrfLifetime, auth.secureCookies)
-		panel := signInPanel(csrfToken)
+		language := languageFromRequest(r)
+		panel := signInPanel(csrfToken, language)
+		showMenu := false
 		if user := currentUser(r, store, sessionSecret); user != nil {
-			panel = signedInPanel(user)
+			panel = signedInPanel(user, language)
+			showMenu = true
 		}
-		if _, err := w.Write(renderWelcomePage(version, commit, panel)); err != nil {
+		page, err := renderWelcomePage(
+			language,
+			version,
+			commit,
+			panel,
+			showMenu,
+			languageReturnURL(r),
+		)
+		if err != nil {
+			log.Printf("render welcome page: %v", err)
+			localizedError(w, r, "Unable to load FamilyPlace", http.StatusInternalServerError)
+			return
+		}
+		if _, err := w.Write(page); err != nil {
 			log.Printf("write welcome page: %v", err)
 		}
+	})
+	mux.HandleFunc("GET /language", func(w http.ResponseWriter, r *http.Request) {
+		setLanguage(w, r, auth.secureCookies)
 	})
 	mux.HandleFunc("GET /health/live", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -152,10 +184,29 @@ func newHandlerWithAuth(
 	return mux
 }
 
-func renderWelcomePage(appVersion string, appCommit string, authPanel string) []byte {
-	page := bytes.ReplaceAll(welcomePage, []byte("{{VERSION}}"), []byte(appVersion))
-	page = bytes.ReplaceAll(page, []byte("{{COMMIT}}"), []byte(appCommit))
-	return bytes.ReplaceAll(page, []byte("{{AUTH_PANEL}}"), []byte(authPanel))
+func renderWelcomePage(language string, appVersion string, appCommit string, authPanel string, showMenu bool, returnURL string) ([]byte, error) {
+	var page bytes.Buffer
+	err := welcomeTemplate.Execute(&page, welcomePageData{
+		Lang:        language,
+		ReturnURL:   returnURL,
+		Version:     appVersion,
+		Commit:      appCommit,
+		ShortCommit: shortCommit(appCommit),
+		AuthPanel:   template.HTML(authPanel),
+		ShowMenu:    showMenu,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("execute welcome page template: %w", err)
+	}
+	return page.Bytes(), nil
+}
+
+func shortCommit(appCommit string) string {
+	const shortCommitLength = 7
+	if len(appCommit) > shortCommitLength {
+		return appCommit[:shortCommitLength]
+	}
+	return appCommit
 }
 
 func migrate(ctx context.Context, databaseURL string) error {
@@ -243,7 +294,7 @@ ON CONFLICT (version) DO NOTHING;
 CREATE TABLE IF NOT EXISTS shopping_lists (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    list_type TEXT NOT NULL CHECK (list_type IN ('electric', 'beauty', 'mixed')),
+    list_type TEXT NOT NULL CHECK (list_type IN ('grocery', 'supermarket', 'household', 'electric', 'beauty', 'mixed', 'other')),
     owner_id TEXT NOT NULL REFERENCES users(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -275,7 +326,7 @@ CREATE TABLE IF NOT EXISTS shopping_items (
 
 CREATE TABLE IF NOT EXISTS shopping_templates (
     id TEXT PRIMARY KEY,
-    list_type TEXT NOT NULL CHECK (list_type IN ('electric', 'beauty', 'mixed')),
+    list_type TEXT NOT NULL CHECK (list_type IN ('grocery', 'supermarket', 'household', 'electric', 'beauty', 'mixed', 'other')),
     product_name TEXT NOT NULL,
     quantity TEXT NOT NULL DEFAULT '',
     description TEXT NOT NULL DEFAULT '',
@@ -295,8 +346,46 @@ ON CONFLICT (version) DO NOTHING;
 	if _, err := pool.Exec(ctx, migration); err != nil {
 		return fmt.Errorf("apply initial migration: %w", err)
 	}
+	if err := migrateShoppingListTypes(ctx, pool); err != nil {
+		return err
+	}
 	if err := seedLocalAdmin(ctx, pool); err != nil {
 		return err
+	}
+	return nil
+}
+
+func migrateShoppingListTypes(ctx context.Context, pool *pgxpool.Pool) error {
+	var applied bool
+	if err := pool.QueryRow(ctx,
+		`SELECT EXISTS (SELECT 1 FROM schema_migrations WHERE version = '0006_shopping_list_types')`,
+	).Scan(&applied); err != nil {
+		return fmt.Errorf("check shopping list type migration: %w", err)
+	}
+	if applied {
+		return nil
+	}
+
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin shopping list type migration: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
+	const migration = `
+ALTER TABLE shopping_lists DROP CONSTRAINT IF EXISTS shopping_lists_list_type_check;
+ALTER TABLE shopping_lists ADD CONSTRAINT shopping_lists_list_type_check
+    CHECK (list_type IN ('grocery', 'supermarket', 'household', 'electric', 'beauty', 'mixed', 'other'));
+ALTER TABLE shopping_templates DROP CONSTRAINT IF EXISTS shopping_templates_list_type_check;
+ALTER TABLE shopping_templates ADD CONSTRAINT shopping_templates_list_type_check
+    CHECK (list_type IN ('grocery', 'supermarket', 'household', 'electric', 'beauty', 'mixed', 'other'));
+INSERT INTO schema_migrations (version) VALUES ('0006_shopping_list_types');
+`
+	if _, err := tx.Exec(ctx, migration); err != nil {
+		return fmt.Errorf("apply shopping list type migration: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit shopping list type migration: %w", err)
 	}
 	return nil
 }

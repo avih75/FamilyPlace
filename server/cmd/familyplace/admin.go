@@ -2,7 +2,6 @@ package main
 
 import (
 	_ "embed"
-	"html/template"
 	"log"
 	"net/http"
 	"net/url"
@@ -15,15 +14,16 @@ import (
 //go:embed static/admin-users.html
 var adminUsersPage []byte
 
-var adminUsersTemplate = template.Must(
-	template.New("admin-users").Parse(string(adminUsersPage)),
-)
+var adminUsersTemplate = parseUITemplate("admin-users", adminUsersPage)
 
 type adminUsersData struct {
 	CSRFToken string
 	Users     []familyUser
 	Error     string
 	InviteURL string
+	Success   string
+	Lang      string
+	ReturnURL string
 }
 
 func (h *authHandler) adminUsers(w http.ResponseWriter, r *http.Request) {
@@ -35,24 +35,31 @@ func (h *authHandler) adminUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := h.store.listUsers(r.Context())
 	if err != nil {
 		log.Printf("list users: %v", err)
-		http.Error(w, "Unable to load users", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to load users", http.StatusInternalServerError)
 		return
 	}
 
 	csrfToken, err := randomToken()
 	if err != nil {
 		log.Printf("create admin CSRF token: %v", err)
-		http.Error(w, "Unable to load user management", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to load user management", http.StatusInternalServerError)
 		return
 	}
 	setAuthCookie(w, csrfCookieName, csrfToken, csrfLifetime, h.secureCookies)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	success := ""
+	if r.URL.Query().Get("invited") == "1" {
+		success = "invited=1"
+	}
 	if err := adminUsersTemplate.Execute(w, adminUsersData{
 		CSRFToken: csrfToken,
 		Users:     users,
 		Error:     r.URL.Query().Get("error"),
 		InviteURL: r.URL.Query().Get("invitation_url"),
+		Success:   success,
+		Lang:      languageFromRequest(r),
+		ReturnURL: languageReturnURL(r),
 	}); err != nil {
 		log.Printf("render admin users page: %v", err)
 	}
@@ -64,7 +71,7 @@ func (h *authHandler) inviteLocalUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validCSRF(r) {
-		http.Error(w, "Invitation request is invalid", http.StatusForbidden)
+		localizedError(w, r, "Invitation request is invalid", http.StatusForbidden)
 		return
 	}
 
@@ -113,7 +120,7 @@ func (h *authHandler) createLocalUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validCSRF(r) {
-		http.Error(w, "User creation request is invalid", http.StatusForbidden)
+		localizedError(w, r, "User creation request is invalid", http.StatusForbidden)
 		return
 	}
 
@@ -153,7 +160,7 @@ func (h *authHandler) setUserActive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !validCSRF(r) {
-		http.Error(w, "User update request is invalid", http.StatusForbidden)
+		localizedError(w, r, "User update request is invalid", http.StatusForbidden)
 		return
 	}
 
@@ -178,7 +185,7 @@ func (h *authHandler) setUserActive(w http.ResponseWriter, r *http.Request) {
 
 func (h *authHandler) requireAdmin(w http.ResponseWriter, r *http.Request) *familyUser {
 	if h.store == nil {
-		http.Error(w, "User management is unavailable", http.StatusServiceUnavailable)
+		localizedError(w, r, "User management is unavailable", http.StatusServiceUnavailable)
 		return nil
 	}
 
@@ -188,7 +195,7 @@ func (h *authHandler) requireAdmin(w http.ResponseWriter, r *http.Request) *fami
 		return nil
 	}
 	if user.Role != "admin" {
-		http.Error(w, "Admin access required", http.StatusForbidden)
+		localizedError(w, r, "Admin access required", http.StatusForbidden)
 		return nil
 	}
 	return user

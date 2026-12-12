@@ -110,14 +110,14 @@ func googleOAuthConfig() *oauth2.Config {
 
 func (h *authHandler) begin(w http.ResponseWriter, r *http.Request) {
 	if h.oauth == nil || h.store == nil {
-		http.Error(w, "Google sign-in is not configured", http.StatusServiceUnavailable)
+		localizedError(w, r, "Google sign-in is not configured", http.StatusServiceUnavailable)
 		return
 	}
 
 	state, err := randomToken()
 	if err != nil {
 		log.Printf("create OAuth state: %v", err)
-		http.Error(w, "Unable to start sign-in", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to start sign-in", http.StatusInternalServerError)
 		return
 	}
 
@@ -131,33 +131,33 @@ func (h *authHandler) begin(w http.ResponseWriter, r *http.Request) {
 
 func (h *authHandler) callback(w http.ResponseWriter, r *http.Request) {
 	if h.oauth == nil || h.store == nil {
-		http.Error(w, "Google sign-in is not configured", http.StatusServiceUnavailable)
+		localizedError(w, r, "Google sign-in is not configured", http.StatusServiceUnavailable)
 		return
 	}
 
 	stateCookie, err := r.Cookie(stateCookieName)
 	if err != nil {
-		http.Error(w, "Sign-in state is missing", http.StatusBadRequest)
+		localizedError(w, r, "Sign-in state is missing", http.StatusBadRequest)
 		return
 	}
 
 	state := r.URL.Query().Get("state")
 	if state == "" || !hmac.Equal([]byte(state), []byte(stateCookie.Value)) {
-		http.Error(w, "Sign-in state is invalid", http.StatusBadRequest)
+		localizedError(w, r, "Sign-in state is invalid", http.StatusBadRequest)
 		return
 	}
 	clearAuthCookie(w, stateCookieName, h.secureCookies)
 
 	code := r.URL.Query().Get("code")
 	if code == "" {
-		http.Error(w, "Google authorization code is missing", http.StatusBadRequest)
+		localizedError(w, r, "Google authorization code is missing", http.StatusBadRequest)
 		return
 	}
 
 	token, err := h.oauth.Exchange(r.Context(), code)
 	if err != nil {
 		log.Printf("exchange Google authorization code: %v", err)
-		http.Error(w, "Unable to complete Google sign-in", http.StatusUnauthorized)
+		localizedError(w, r, "Unable to complete Google sign-in", http.StatusUnauthorized)
 		return
 	}
 
@@ -165,25 +165,25 @@ func (h *authHandler) callback(w http.ResponseWriter, r *http.Request) {
 	response, err := client.Get("https://openidconnect.googleapis.com/v1/userinfo")
 	if err != nil {
 		log.Printf("fetch Google user info: %v", err)
-		http.Error(w, "Unable to read Google account", http.StatusUnauthorized)
+		localizedError(w, r, "Unable to read Google account", http.StatusUnauthorized)
 		return
 	}
 	defer response.Body.Close()
 
 	if response.StatusCode != http.StatusOK {
 		log.Printf("Google user info returned status %d", response.StatusCode)
-		http.Error(w, "Unable to read Google account", http.StatusUnauthorized)
+		localizedError(w, r, "Unable to read Google account", http.StatusUnauthorized)
 		return
 	}
 
 	var info googleUserInfo
 	if err := json.NewDecoder(response.Body).Decode(&info); err != nil {
 		log.Printf("decode Google user info: %v", err)
-		http.Error(w, "Unable to read Google account", http.StatusUnauthorized)
+		localizedError(w, r, "Unable to read Google account", http.StatusUnauthorized)
 		return
 	}
 	if info.Subject == "" || info.Email == "" || !info.EmailVerified {
-		http.Error(w, "Google account is not verified", http.StatusUnauthorized)
+		localizedError(w, r, "Google account is not verified", http.StatusUnauthorized)
 		return
 	}
 
@@ -196,13 +196,13 @@ func (h *authHandler) callback(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		log.Printf("upsert Google user: %v", err)
-		http.Error(w, "Unable to save family account", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to save family account", http.StatusInternalServerError)
 		return
 	}
 
 	if err := h.startSession(w, r, user); err != nil {
 		log.Printf("create session: %v", err)
-		http.Error(w, "Unable to create session", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to create session", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusFound)
@@ -210,35 +210,35 @@ func (h *authHandler) callback(w http.ResponseWriter, r *http.Request) {
 
 func (h *authHandler) localLogin(w http.ResponseWriter, r *http.Request) {
 	if h.store == nil {
-		http.Error(w, "Local sign-in is unavailable", http.StatusServiceUnavailable)
+		localizedError(w, r, "Local sign-in is unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if !validCSRF(r) {
-		http.Error(w, "Sign-in request is invalid", http.StatusForbidden)
+		localizedError(w, r, "Sign-in request is invalid", http.StatusForbidden)
 		return
 	}
 
 	username := strings.TrimSpace(r.FormValue("username"))
 	password := r.FormValue("password")
 	if username == "" || password == "" {
-		http.Error(w, "Username and password are required", http.StatusBadRequest)
+		localizedError(w, r, "Username and password are required", http.StatusBadRequest)
 		return
 	}
 
 	user, err := h.store.authenticateLocal(r.Context(), username, password)
 	if err != nil {
 		log.Printf("authenticate local user: %v", err)
-		http.Error(w, "Unable to sign in", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to sign in", http.StatusInternalServerError)
 		return
 	}
 	if user == nil {
-		http.Error(w, "Invalid username or password", http.StatusUnauthorized)
+		localizedError(w, r, "Invalid username or password", http.StatusUnauthorized)
 		return
 	}
 
 	if err := h.startSession(w, r, user); err != nil {
 		log.Printf("create local session: %v", err)
-		http.Error(w, "Unable to create session", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to create session", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusFound)
@@ -247,24 +247,24 @@ func (h *authHandler) localLogin(w http.ResponseWriter, r *http.Request) {
 func (h *authHandler) signupPage(w http.ResponseWriter, r *http.Request) {
 	token := r.URL.Query().Get("token")
 	if token == "" {
-		http.Error(w, "Invitation token is missing", http.StatusBadRequest)
+		localizedError(w, r, "Invitation token is missing", http.StatusBadRequest)
 		return
 	}
 
 	invite, err := h.store.getInvitation(r.Context(), hashInvitationToken(token))
 	if err != nil {
 		log.Printf("get invitation: %v", err)
-		http.Error(w, "Unable to load invitation", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to load invitation", http.StatusInternalServerError)
 		return
 	}
 	if invite == nil || invite.Accepted || time.Now().After(invite.ExpiresAt) {
-		http.Error(w, "Invitation is invalid or expired", http.StatusBadRequest)
+		localizedError(w, r, "Invitation is invalid or expired", http.StatusBadRequest)
 		return
 	}
 
 	csrfToken, err := randomToken()
 	if err != nil {
-		http.Error(w, "Unable to load signup", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to load signup", http.StatusInternalServerError)
 		return
 	}
 	setAuthCookie(w, csrfCookieName, csrfToken, csrfLifetime, h.secureCookies)
@@ -273,6 +273,8 @@ func (h *authHandler) signupPage(w http.ResponseWriter, r *http.Request) {
 		Email:     invite.Email,
 		Token:     token,
 		CSRFToken: csrfToken,
+		Lang:      languageFromRequest(r),
+		ReturnURL: languageReturnURL(r),
 	}); err != nil {
 		log.Printf("render signup page: %v", err)
 	}
@@ -280,7 +282,7 @@ func (h *authHandler) signupPage(w http.ResponseWriter, r *http.Request) {
 
 func (h *authHandler) signup(w http.ResponseWriter, r *http.Request) {
 	if h.store == nil || !validCSRF(r) {
-		http.Error(w, "Signup request is invalid", http.StatusForbidden)
+		localizedError(w, r, "Signup request is invalid", http.StatusForbidden)
 		return
 	}
 
@@ -291,11 +293,11 @@ func (h *authHandler) signup(w http.ResponseWriter, r *http.Request) {
 	phone := strings.TrimSpace(r.FormValue("phone"))
 
 	if token == "" || username == "" || name == "" || password == "" || phone == "" {
-		http.Error(w, "All signup fields are required", http.StatusBadRequest)
+		localizedError(w, r, "All signup fields are required", http.StatusBadRequest)
 		return
 	}
 	if len(password) < 8 {
-		http.Error(w, "Password must contain at least 8 characters", http.StatusBadRequest)
+		localizedError(w, r, "Password must contain at least 8 characters", http.StatusBadRequest)
 		return
 	}
 
@@ -309,12 +311,12 @@ func (h *authHandler) signup(w http.ResponseWriter, r *http.Request) {
 	)
 	if err != nil {
 		log.Printf("create invited user: %v", err)
-		http.Error(w, "Unable to create account", http.StatusBadRequest)
+		localizedError(w, r, "Unable to create account", http.StatusBadRequest)
 		return
 	}
 	if err := h.startSession(w, r, user); err != nil {
 		log.Printf("create invited user session: %v", err)
-		http.Error(w, "Unable to create session", http.StatusInternalServerError)
+		localizedError(w, r, "Unable to create session", http.StatusInternalServerError)
 		return
 	}
 	http.Redirect(w, r, "/", http.StatusFound)
@@ -342,7 +344,7 @@ func (h *authHandler) startSession(w http.ResponseWriter, r *http.Request, user 
 
 func (h *authHandler) logout(w http.ResponseWriter, r *http.Request) {
 	if h.store == nil {
-		http.Error(w, "Sign-out is unavailable", http.StatusServiceUnavailable)
+		localizedError(w, r, "Sign-out is unavailable", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -359,7 +361,7 @@ func (h *authHandler) logout(w http.ResponseWriter, r *http.Request) {
 func (h *authHandler) me(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r, h.store, h.sessionSecret)
 	if user == nil {
-		http.Error(w, "Sign-in required", http.StatusUnauthorized)
+		localizedError(w, r, "Sign-in required", http.StatusUnauthorized)
 		return
 	}
 
@@ -397,29 +399,39 @@ func currentUser(r *http.Request, store authStore, sessionSecret string) *family
 	return user
 }
 
-func signInPanel(csrfToken string) string {
+func signInPanel(csrfToken string, language string) string {
 	return fmt.Sprintf(`<div class="auth-options">
-<a class="google-button" href="/auth/google" aria-label="Continue with Google">
+<p class="sign-in-prompt">%s</p>
+<a class="google-button" href="/auth/google" aria-label="%s">
   <span class="google-mark" aria-hidden="true">G</span>
-  <span>Continue with Google</span>
+  <span>%s</span>
 </a>
-<div class="auth-divider"><span>or use a local account</span></div>
+<div class="auth-divider"><span>%s</span></div>
 <form class="local-login" action="/auth/local" method="post">
   <input type="hidden" name="csrf" value="%s">
   <label>
-    <span>Username</span>
+    <span>%s</span>
     <input name="username" autocomplete="username" required>
   </label>
   <label>
-    <span>Password</span>
+    <span>%s</span>
     <input name="password" type="password" autocomplete="current-password" required>
   </label>
-  <button type="submit">Sign in</button>
+  <button type="submit">%s</button>
 </form>
-</div>`, html.EscapeString(csrfToken))
+</div>`,
+		html.EscapeString(translate(language, "Sign in to access your family workspace.")),
+		html.EscapeString(translate(language, "Continue with Google")),
+		html.EscapeString(translate(language, "Continue with Google")),
+		html.EscapeString(translate(language, "or use a local account")),
+		html.EscapeString(csrfToken),
+		html.EscapeString(translate(language, "Username")),
+		html.EscapeString(translate(language, "Password")),
+		html.EscapeString(translate(language, "Sign in")),
+	)
 }
 
-func signedInPanel(user *familyUser) string {
+func signedInPanel(user *familyUser, language string) string {
 	displayName := user.Name
 	if displayName == "" {
 		displayName = user.Email
@@ -427,17 +439,22 @@ func signedInPanel(user *familyUser) string {
 
 	adminLink := ""
 	if user.Role == "admin" {
-		adminLink = `<a href="/admin/users">Manage users</a>`
+		adminLink = fmt.Sprintf(
+			`<a href="/admin/users">%s</a>`,
+			html.EscapeString(translate(language, "Manage users")),
+		)
 	}
 
 	return fmt.Sprintf(
 		`<div class="signed-in-panel">
-  <span>Signed in as <strong>%s</strong></span>
+  <span>%s <strong>%s</strong></span>
   %s
-  <a href="/auth/logout">Sign out</a>
+  <a href="/auth/logout">%s</a>
 </div>`,
+		html.EscapeString(translate(language, "Signed in as")),
 		html.EscapeString(displayName),
 		adminLink,
+		html.EscapeString(translate(language, "Sign out")),
 	)
 }
 

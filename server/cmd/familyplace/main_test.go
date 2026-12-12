@@ -157,21 +157,81 @@ func TestRoot(t *testing.T) {
 	if contentType := response.Header().Get("Content-Type"); contentType != "text/html; charset=utf-8" {
 		t.Fatalf("Content-Type = %q, want text/html; charset=utf-8", contentType)
 	}
-	if !strings.Contains(response.Body.String(), "Continue with Google") {
+	if !strings.Contains(response.Body.String(), "המשך באמצעות Google") {
 		t.Fatal("welcome page does not contain Google sign-in")
+	}
+	if !strings.Contains(response.Body.String(), "התחברו כדי להיכנס למרחב המשפחתי.") {
+		t.Fatal("welcome page does not prompt for sign-in")
+	}
+	if !strings.Contains(response.Body.String(), `<html lang="he" dir="rtl"`) {
+		t.Fatal("welcome page does not default to Hebrew right-to-left layout")
 	}
 	if !strings.Contains(response.Body.String(), `name="username"`) {
 		t.Fatal("welcome page does not contain local sign-in")
 	}
+	if !strings.Contains(response.Body.String(), `id="family-menu" hidden`) {
+		t.Fatal("welcome page exposes the family menu before sign-in")
+	}
+	if !strings.Contains(response.Body.String(), `title="מזהה בנייה מלא: unknown"`) {
+		t.Fatal("welcome page does not localize the full build commit tooltip")
+	}
 }
 
-func TestRootRendersWelcomeMenu(t *testing.T) {
-	request := httptest.NewRequest(http.MethodGet, "/", nil)
+func TestLanguageSwitchPersistsPreferenceAndReturnsToPage(t *testing.T) {
+	request := httptest.NewRequest(http.MethodGet, "/language?lang=en&return=%2Fshopping", nil)
 	response := httptest.NewRecorder()
 
 	newHandler(stubPinger{}).ServeHTTP(response, request)
 
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusSeeOther)
+	}
+	if location := response.Header().Get("Location"); location != "/shopping" {
+		t.Fatalf("Location = %q, want /shopping", location)
+	}
+	for _, cookie := range response.Result().Cookies() {
+		if cookie.Name == languageCookieName {
+			if cookie.Value != "en" || cookie.MaxAge <= 0 {
+				t.Fatalf("language cookie = %#v, want persistent English preference", cookie)
+			}
+			return
+		}
+	}
+	t.Fatal("language preference cookie was not set")
+}
+
+func TestLanguageSwitchRejectsExternalReturnURL(t *testing.T) {
+	for _, returnURL := range []string{
+		"https%3A%2F%2Fexample.com",
+		"%2F%2Fexample.com",
+		"%2F%5C%5Cexample.com",
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/language?lang=he&return="+returnURL, nil)
+		response := httptest.NewRecorder()
+
+		newHandler(stubPinger{}).ServeHTTP(response, request)
+
+		if location := response.Header().Get("Location"); location != "/" {
+			t.Errorf("return %q redirected to %q, want /", returnURL, location)
+		}
+	}
+}
+
+func TestRootRendersWelcomeMenu(t *testing.T) {
+	store := stubAuthStore{
+		user: &familyUser{ID: "user-1", Name: "Family member", Active: true},
+	}
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	request.AddCookie(&http.Cookie{Name: languageCookieName, Value: "en"})
+	response := httptest.NewRecorder()
+
+	newHandlerWithAuth(store, store, nil, "test-secret").ServeHTTP(response, request)
+
 	body := response.Body.String()
+	if strings.Contains(body, `id="family-menu" hidden`) {
+		t.Fatal("signed-in welcome page hides the family menu")
+	}
 	for _, feature := range []string{
 		"Shopping Lists",
 		"Car Reservations",
@@ -200,15 +260,23 @@ func TestRootRendersWelcomeMenu(t *testing.T) {
 }
 
 func TestWelcomePageRendersVersionAndCommit(t *testing.T) {
-	page := string(renderWelcomePage("1.2.3", "abc123", signInPanel("csrf")))
+	rendered, err := renderWelcomePage("en", "1.2.3", "abcdef123456", signInPanel("csrf", "en"), false, "/")
+	if err != nil {
+		t.Fatalf("render welcome page: %v", err)
+	}
+	page := string(rendered)
 
 	for _, buildInfo := range []string{
-		"Version 1.2.3",
-		"abc123",
+		`aria-label="Application version"`,
+		`title="Full build commit: abcdef123456"`,
+		"Version 1.2.3 · abcdef1",
 	} {
 		if !strings.Contains(page, buildInfo) {
 			t.Errorf("welcome page does not contain build info %q", buildInfo)
 		}
+	}
+	if !strings.Contains(page, `id="family-menu" hidden`) {
+		t.Fatal("unauthenticated welcome page does not hide the family menu")
 	}
 }
 
@@ -272,6 +340,7 @@ func TestAdminUsersPage(t *testing.T) {
 	handler := newHandlerWithAuth(store, store, nil, "test-secret")
 	request := httptest.NewRequest(http.MethodGet, "/admin/users", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	request.AddCookie(&http.Cookie{Name: languageCookieName, Value: "en"})
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -367,8 +436,9 @@ func TestShoppingIndex(t *testing.T) {
 		},
 	}
 	handler := newHandlerWithAuth(store, store, nil, "test-secret")
-	request := httptest.NewRequest(http.MethodGet, "/shopping", nil)
+	request := httptest.NewRequest(http.MethodGet, "/shopping?created=1", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	request.AddCookie(&http.Cookie{Name: languageCookieName, Value: "en"})
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
@@ -378,6 +448,77 @@ func TestShoppingIndex(t *testing.T) {
 	}
 	if !strings.Contains(response.Body.String(), "Weekly groceries") {
 		t.Fatal("shopping index does not contain list")
+	}
+	if !strings.Contains(response.Body.String(), "Shopping list created.") {
+		t.Fatal("shopping index does not confirm list creation")
+	}
+}
+
+func TestShoppingIndexRendersHebrewTypes(t *testing.T) {
+	store := stubAuthStore{
+		user: &familyUser{
+			ID:     "member-1",
+			Name:   "Dana",
+			Role:   "member",
+			Active: true,
+		},
+	}
+	request := httptest.NewRequest(http.MethodGet, "/shopping", nil)
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	response := httptest.NewRecorder()
+
+	newHandlerWithAuth(store, store, nil, "test-secret").ServeHTTP(response, request)
+
+	body := response.Body.String()
+	if !strings.Contains(body, `<html lang="he" dir="rtl">`) {
+		t.Fatal("shopping page does not default to Hebrew right-to-left layout")
+	}
+	if !strings.Contains(body, `<option value="grocery">מכולת</option>`) ||
+		!strings.Contains(body, `<option value="supermarket">סופרמרקט</option>`) {
+		t.Fatal("shopping page does not render the Hebrew list types")
+	}
+}
+
+func TestCreateShoppingListRedirectsToIndex(t *testing.T) {
+	store := stubAuthStore{
+		user: &familyUser{
+			ID:     "member-1",
+			Name:   "Dana",
+			Role:   "member",
+			Active: true,
+		},
+		list: &shoppingList{ID: "new-list", Name: "Weekly groceries", ListType: "grocery"},
+	}
+	handler := newHandlerWithAuth(store, store, nil, "test-secret")
+	form := url.Values{
+		"csrf":      {"csrf-token"},
+		"name":      {"Weekly groceries"},
+		"list_type": {"grocery"},
+	}
+	request := httptest.NewRequest(http.MethodPost, "/shopping/lists", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "csrf-token"})
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	if response.Code != http.StatusSeeOther {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusSeeOther)
+	}
+	if location := response.Header().Get("Location"); location != "/shopping?created=1" {
+		t.Fatalf("Location = %q, want /shopping?created=1", location)
+	}
+}
+
+func TestValidListType(t *testing.T) {
+	for _, listType := range []string{"grocery", "supermarket", "household", "electric", "beauty", "mixed", "other"} {
+		if !validListType(listType) {
+			t.Errorf("validListType(%q) = false", listType)
+		}
+	}
+	if validListType("unknown") {
+		t.Fatal("validListType(unknown) = true")
 	}
 }
 
@@ -504,6 +645,7 @@ func TestRootShowsSignedInUser(t *testing.T) {
 	handler := newHandlerWithAuth(store, store, nil, "test-secret")
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "session-token"})
+	request.AddCookie(&http.Cookie{Name: languageCookieName, Value: "en"})
 	response := httptest.NewRecorder()
 
 	handler.ServeHTTP(response, request)
