@@ -97,3 +97,17 @@ The `serverApplicationDeploy` workflow:
 - Runs database migrations.
 - Checks `/health/ready`.
 - Publishes `SERVER_APPLICATION.md` as GitHub release notes after production deployment.
+
+## Development access
+
+The Linux development deployment keeps the app available on the server at
+`http://127.0.0.1:8080` and also binds it to the server's default-route LAN
+IPv4 and Tailscale IPv4 addresses on the configured port (8080 by default).
+Use the LAN address from another device on the local network, or get the
+Tailscale address with `tailscale ip -4` and use it from an authorized device
+on the tailnet. Tailscale encrypts traffic between tailnet devices; access is
+still subject to the tailnet's access-control policy.
+
+These are explicit interface bindings; the app is not bound to all host
+interfaces. The development app is not exposed through Tailscale Funnel or the
+public internet.
