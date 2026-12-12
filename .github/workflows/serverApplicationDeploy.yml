@@ -177,7 +177,7 @@ jobs:
           FAMILYPLACE_SMTP_FROM: ${{ secrets.SMTP_FROM }}
           GHCR_USERNAME: ${{ github.actor }}
           GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
-        run: ./deploy/deploy.sh
+        run: bash ./deploy/deploy.sh
 
   deploy-production:
     name: Deploy production
@@ -212,7 +212,7 @@ jobs:
           FAMILYPLACE_SMTP_FROM: ${{ secrets.SMTP_FROM }}
           GHCR_USERNAME: ${{ github.actor }}
           GHCR_PASSWORD: ${{ secrets.GHCR_PASSWORD }}
-        run: ./deploy/deploy.sh
+        run: bash ./deploy/deploy.sh
 
   publish-description:
     name: Publish Markdown description
