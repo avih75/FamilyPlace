@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}" dir="{{if eq .Lang "he"}}rtl{{else}}ltr{{end}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FamilyPlace - Always-Included Products</title>
+  <title>{{t .Lang "Always-included products"}}</title>
   <style>
     :root {
       color-scheme: light;
@@ -39,6 +39,18 @@
       color: var(--ink);
       font-weight: 800;
       text-decoration: none;
+    }
+
+    .language-switch {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    .language-switch a {
+      color: var(--ink);
+      font-size: 0.82rem;
     }
 
     h1 {
@@ -108,7 +120,7 @@
     td {
       padding: 12px;
       border-bottom: 1px solid var(--border);
-      text-align: left;
+      text-align: start;
     }
 
     @media (max-width: 900px) {
@@ -131,48 +143,53 @@
 </head>
 <body>
   <header>
-    <a href="/shopping">Shopping Lists</a>
-    <a href="/auth/logout">Sign out</a>
+    <a href="/shopping">{{t .Lang "Shopping Lists"}}</a>
+    {{template "language-switch" .}}
+    <a href="/auth/logout">{{t .Lang "Sign out"}}</a>
   </header>
 
   <main>
-    <h1>Always-included products</h1>
-    <p class="intro">Products added here are automatically included in every new list of the selected type.</p>
+    <h1>{{t .Lang "Always-included products"}}</h1>
+    <p class="intro">{{t .Lang "Products added here are automatically included in every new list of the selected type."}}</p>
 
     {{if .Error}}
-    <p>{{.Error}}</p>
+    <p>{{t .Lang .Error}}</p>
     {{end}}
 
     <section class="panel">
       <form action="/shopping/templates" method="post">
         <input type="hidden" name="csrf" value="{{.CSRFToken}}">
         <label>
-          <span>List type</span>
+          <span>{{t .Lang "List type"}}</span>
           <select name="list_type">
-            <option value="mixed" {{if eq .ListType "mixed"}}selected{{end}}>Mixed</option>
-            <option value="electric" {{if eq .ListType "electric"}}selected{{end}}>Electric</option>
-            <option value="beauty" {{if eq .ListType "beauty"}}selected{{end}}>Beauty</option>
+            <option value="mixed" {{if eq .ListType "mixed"}}selected{{end}}>{{t .Lang "Mixed"}}</option>
+            <option value="grocery" {{if eq .ListType "grocery"}}selected{{end}}>{{t .Lang "Grocery"}}</option>
+            <option value="supermarket" {{if eq .ListType "supermarket"}}selected{{end}}>{{t .Lang "Supermarket"}}</option>
+            <option value="household" {{if eq .ListType "household"}}selected{{end}}>{{t .Lang "Household"}}</option>
+            <option value="electric" {{if eq .ListType "electric"}}selected{{end}}>{{t .Lang "Electronics"}}</option>
+            <option value="beauty" {{if eq .ListType "beauty"}}selected{{end}}>{{t .Lang "Beauty"}}</option>
+            <option value="other" {{if eq .ListType "other"}}selected{{end}}>{{t .Lang "Other"}}</option>
           </select>
         </label>
-        <label><span>Product name</span><input name="product_name" required></label>
-        <label><span>Quantity</span><input name="quantity"></label>
-        <label><span>Description</span><input name="description"></label>
-        <label><span>Brand</span><input name="brand"></label>
-        <label><span>Store</span><input name="store"></label>
-        <button type="submit">Add always-included product</button>
+        <label><span>{{t .Lang "Product name"}}</span><input name="product_name" required></label>
+        <label><span>{{t .Lang "Quantity"}}</span><input name="quantity"></label>
+        <label><span>{{t .Lang "Description"}}</span><input name="description"></label>
+        <label><span>{{t .Lang "Brand"}}</span><input name="brand"></label>
+        <label><span>{{t .Lang "Store"}}</span><input name="store"></label>
+        <button type="submit">{{t .Lang "Add always-included product"}}</button>
       </form>
     </section>
 
     <section class="panel">
-      <h2>{{.ListType}} templates</h2>
+      <h2>{{t .Lang (printf "type.%s" .ListType)}} {{t .Lang "templates"}}</h2>
       <table>
         <thead>
           <tr>
-            <th>Product</th>
-            <th>Quantity</th>
-            <th>Description</th>
-            <th>Brand</th>
-            <th>Store</th>
+            <th>{{t .Lang "Product name"}}</th>
+            <th>{{t .Lang "Quantity"}}</th>
+            <th>{{t .Lang "Description"}}</th>
+            <th>{{t .Lang "Brand"}}</th>
+            <th>{{t .Lang "Store"}}</th>
           </tr>
         </thead>
         <tbody>

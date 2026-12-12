@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}" dir="{{if eq .Lang "he"}}rtl{{else}}ltr{{end}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FamilyPlace - Shopping Lists</title>
+  <title>{{t .Lang "Shopping Lists page title"}}</title>
   <style>
     :root {
       color-scheme: light;
@@ -41,6 +41,18 @@
       color: var(--ink);
       font-weight: 800;
       text-decoration: none;
+    }
+
+    .language-switch {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      white-space: nowrap;
+    }
+
+    .language-switch a {
+      color: var(--ink);
+      font-size: 0.82rem;
     }
 
     h1 {
@@ -127,6 +139,11 @@
       font-size: 0.86rem;
     }
 
+    .success {
+      color: #176b3a;
+      font-weight: 700;
+    }
+
     @media (max-width: 760px) {
       .create-form {
         grid-template-columns: 1fr;
@@ -140,45 +157,54 @@
 </head>
 <body>
   <header>
-    <a href="/">FamilyPlace</a>
-    <a href="/auth/logout">Sign out</a>
+    <a href="/">{{t .Lang "FamilyPlace"}}</a>
+    {{template "language-switch" .}}
+    <a href="/auth/logout">{{t .Lang "Sign out"}}</a>
   </header>
 
   <main>
-    <h1>Shopping Lists</h1>
-    <p class="intro">Create, share, and manage family shopping lists.</p>
+    <h1>{{t .Lang "Shopping Lists"}}</h1>
+    <p class="intro">{{t .Lang "Create, share, and manage family shopping lists."}}</p>
+
+    {{if .Success}}
+    <p class="success" role="status">{{t .Lang .Success}}</p>
+    {{end}}
 
     {{if .Error}}
-    <p>{{.Error}}</p>
+    <p>{{t .Lang .Error}}</p>
     {{end}}
 
     <section class="panel">
-      <h2>Create a list</h2>
+      <h2>{{t .Lang "Create a list"}}</h2>
       <form class="create-form" action="/shopping/lists" method="post">
         <input type="hidden" name="csrf" value="{{.CSRFToken}}">
         <label>
-          <span>List name</span>
+          <span>{{t .Lang "List name"}}</span>
           <input name="name" required>
         </label>
         <label>
-          <span>List type</span>
+          <span>{{t .Lang "List type"}}</span>
           <select name="list_type">
-            <option value="mixed">Mixed</option>
-            <option value="electric">Electric</option>
-            <option value="beauty">Beauty</option>
+            <option value="mixed">{{t .Lang "Mixed"}}</option>
+            <option value="grocery">{{t .Lang "Grocery"}}</option>
+            <option value="supermarket">{{t .Lang "Supermarket"}}</option>
+            <option value="household">{{t .Lang "Household"}}</option>
+            <option value="electric">{{t .Lang "Electronics"}}</option>
+            <option value="beauty">{{t .Lang "Beauty"}}</option>
+            <option value="other">{{t .Lang "Other"}}</option>
           </select>
         </label>
-        <button type="submit">Create</button>
+        <button type="submit">{{t .Lang "Create"}}</button>
       </form>
     </section>
 
     <section>
-      <h2>Your lists</h2>
+      <h2>{{t .Lang "Your lists"}}</h2>
       <div class="list-grid">
         {{range .Lists}}
         <article class="list-card">
           <a href="/shopping/lists/{{.ID}}">{{.Name}}</a>
-          <p>{{.ListType}} list</p>
+          <p>{{t $.Lang (printf "type.%s" .ListType)}} {{t $.Lang "list"}}</p>
         </article>
         {{end}}
       </div>

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}" dir="{{if eq .Lang "he"}}rtl{{else}}ltr{{end}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>FamilyPlace - Create Account</title>
+  <title>{{t .Lang "Create your FamilyPlace account"}}</title>
   <style>
     :root {
       color-scheme: light;
@@ -90,38 +90,51 @@
       color: var(--ink);
       font-weight: 800;
     }
+
+    .language-switch {
+      display: flex;
+      justify-content: flex-end;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .language-switch a {
+      color: var(--ink);
+      font-weight: 800;
+    }
   </style>
 </head>
 <body>
   <main>
-    <h1>Create your FamilyPlace account</h1>
-    <p>Your invitation is for <span class="email">{{.Email}}</span>.</p>
+    {{template "language-switch" .}}
+    <h1>{{t .Lang "Create your FamilyPlace account"}}</h1>
+    <p>{{t .Lang "Your invitation is for"}} <span class="email">{{.Email}}</span>.</p>
 
     <form action="/auth/signup" method="post">
       <input type="hidden" name="csrf" value="{{.CSRFToken}}">
       <input type="hidden" name="token" value="{{.Token}}">
 
       <label>
-        <span>Name</span>
+        <span>{{t .Lang "Name"}}</span>
         <input name="name" autocomplete="name" required>
       </label>
 
       <label>
-        <span>Username</span>
+        <span>{{t .Lang "Username"}}</span>
         <input name="username" autocomplete="username" required>
       </label>
 
       <label>
-        <span>Password</span>
+        <span>{{t .Lang "Password"}}</span>
         <input name="password" type="password" autocomplete="new-password" minlength="8" required>
       </label>
 
       <label>
-        <span>Phone number</span>
+        <span>{{t .Lang "Phone number"}}</span>
         <input name="phone" type="tel" autocomplete="tel" required>
       </label>
 
-      <button type="submit">Create account</button>
+      <button type="submit">{{t .Lang "Create account"}}</button>
     </form>
   </main>
 </body>
