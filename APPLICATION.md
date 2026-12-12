@@ -42,7 +42,7 @@ The application should feel like one product rather than separate tools. Users s
 ### 3.2 Shopping
 
 - Multiple shopping lists
-- List types: electric, beauty, or mixed
+- List types: grocery, supermarket, household, electronics, beauty, mixed, or other
 - Item quantity, unit, category, urgency, and note
 - Product name, quantity, description, brand, and store
 - Added-by user and date
@@ -162,6 +162,7 @@ The application must not claim an item is cheapest unless the provider coverage 
 ## 6. UX Principles
 
 - Mobile-first and responsive
+- English and Hebrew UI with a persistent language switch; Hebrew uses right-to-left layout
 - Fast entry with few taps
 - Clear ownership and recent changes
 - Immediate feedback
