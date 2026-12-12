@@ -1,0 +1,11 @@
+services:
+  app:
+    ports:
+      - target: 8080
+        published: "${FAMILYPLACE_PORT:-8080}"
+        host_ip: "${FAMILYPLACE_LAN_BIND_IP:?FAMILYPLACE_LAN_BIND_IP is required}"
+        protocol: tcp
+      - target: 8080
+        published: "${FAMILYPLACE_PORT:-8080}"
+        host_ip: "${FAMILYPLACE_TAILSCALE_BIND_IP:?FAMILYPLACE_TAILSCALE_BIND_IP is required}"
+        protocol: tcp
