@@ -5,8 +5,8 @@ on:
     branches:
       - develop
       - main
-    paths-ignore:
-      - .github/workflows/serverApplicationDeploy.yml
+    paths-ignore: [".github/workflows/serverApplicationDeploy.yml", "deploy/deploy.sh", "deploy/docker-compose.lan.yml", "deploy/README.md"]
+      
   workflow_dispatch:
     inputs:
       environment:
